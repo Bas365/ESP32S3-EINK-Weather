@@ -750,6 +750,65 @@ const uint8_t *getCurrentConditionsBitmap64(const owm_current_t &current,
   return getConditionsBitmap<64>(id, day, moon, cloudy, windy);
 } // end getCurrentConditionsBitmap64
 
+/* Returns a short condition phrase for a TWC icon code (0-47).
+ * Used as a fallback when the API response has no wxPhrase for the
+ * current conditions. Phrases per the TWC icon code table.
+ */
+const char *getTWCIconPhrase(int id)
+{
+  switch (id)
+  {
+  case  0: return "Tornado";
+  case  1: return "Tropical Storm";
+  case  2: return "Hurricane";
+  case  3: return "Strong Storms";
+  case  4: return "Thunderstorms";
+  case  5: return "Rain / Snow";
+  case  6: return "Rain / Sleet";
+  case  7: return "Wintry Mix";
+  case  8: return "Freezing Drizzle";
+  case  9: return "Drizzle";
+  case 10: return "Freezing Rain";
+  case 11: return "Showers";
+  case 12: return "Rain";
+  case 13: return "Flurries";
+  case 14: return "Snow Showers";
+  case 15: return "Blowing Snow";
+  case 16: return "Snow";
+  case 17: return "Hail";
+  case 18: return "Sleet";
+  case 19: return "Blowing Dust";
+  case 20: return "Foggy";
+  case 21: return "Haze";
+  case 22: return "Smoke";
+  case 23: return "Breezy";
+  case 24: return "Windy";
+  case 25: return "Frigid";
+  case 26: return "Cloudy";
+  case 27: return "Mostly Cloudy";
+  case 28: return "Mostly Cloudy";
+  case 29: return "Partly Cloudy";
+  case 30: return "Partly Cloudy";
+  case 31: return "Clear";
+  case 32: return "Sunny";
+  case 33: return "Mostly Clear";
+  case 34: return "Mostly Sunny";
+  case 35: return "Rain and Hail";
+  case 36: return "Hot";
+  case 37: return "Isolated Storms";
+  case 38: return "Scattered Storms";
+  case 39: return "Scattered Showers";
+  case 40: return "Heavy Rain";
+  case 41: return "Scattered Snow";
+  case 42: return "Heavy Snow";
+  case 43: return "Blizzard";
+  case 45: return "Scattered Showers";
+  case 46: return "Scattered Snow";
+  case 47: return "Scattered Storms";
+  default: return "";
+  }
+} // end getTWCIconPhrase
+
 /* Returns a 32x32 bitmap for a given alert.
  *
  * The purpose of this function is to return a relevant bitmap for an alert.

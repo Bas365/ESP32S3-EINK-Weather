@@ -341,8 +341,17 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
   {
     r.current.weather.id = 44; // N/A
   }
+  // last-resort phrase: today's daily forecast phrase
+  if (r.current.weather.description.isEmpty())
+  {
+    r.current.weather.description = r.daily[0].weather.description;
+    r.current.weather.main        = r.daily[0].weather.main;
+  }
   r.current.weather.icon = String(isDay ? "d" : "n");
   r.current.visibility   = 10000;
+  Serial.println("[debug] current icon id=" + String(r.current.weather.id)
+                 + " desc='" + r.current.weather.description + "'"
+                 + " (hourly[0].dt=" + String((long)r.hourly[0].dt) + ")");
 
   return HTTP_CODE_OK;
 } // getWUonecall

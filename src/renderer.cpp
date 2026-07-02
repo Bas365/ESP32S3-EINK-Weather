@@ -306,11 +306,14 @@ void drawCurrentConditions(const owm_current_t &current,
   drawBmp(44, 44, getCurrentConditionsBitmap96(current, today), 96, 96,
           GxEPD_BLACK);
 
+  // Temp starts at x150 (icon now ends at x140). At x204 the trailing "°C"
+  // reached ~x350 and collided with the right-aligned HIGH/LOW column
+  // (values start ~x318).
   const int tempBaseY = 128;
   display.setFont(&FONT_48pt8b_temperature);
   dataStr = String(tempToUnitInt(current.temp));
-  drawString(205, tempBaseY, dataStr, LEFT);  // +1px offset pass for weight
-  drawString(204, tempBaseY, dataStr, LEFT);  // main pass
+  drawString(151, tempBaseY, dataStr, LEFT);  // +1px offset pass for weight
+  drawString(150, tempBaseY, dataStr, LEFT);  // main pass
   int afterTempX = display.getCursorX() - MARGIN_X;
   display.setFont(&FONT_20pt8b);
 #if defined(UNITS_TEMP_CELSIUS) || defined(UNITS_TEMP_FAHRENHEIT)
@@ -344,6 +347,12 @@ void drawCurrentConditions(const owm_current_t &current,
   String condStr = current.weather.main;
   if (!current.weather.description.isEmpty())
     condStr = current.weather.description;
+  if (condStr.isEmpty())
+  {
+    // API phrase missing — derive a phrase from the TWC icon code so this
+    // line is never blank
+    condStr = String(getTWCIconPhrase(current.weather.id));
+  }
   toTitleCase(condStr);
   String feelsStr =
       String(TXT_FEELS_LIKE) + " " + String(tempToUnitInt(current.feels_like)) +

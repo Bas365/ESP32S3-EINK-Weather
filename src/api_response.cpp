@@ -38,6 +38,7 @@ DeserializationError deserializeWUCurrent(WiFiClient &json,
   obsFilter["winddir"]       = true;
   obsFilter["metric"]["temp"]        = true;
   obsFilter["metric"]["heatIndex"]   = true;
+  obsFilter["metric"]["windChill"]   = true;
   obsFilter["metric"]["dewpt"]       = true;
   obsFilter["metric"]["windSpeed"]   = true;
   obsFilter["metric"]["windGust"]    = true;
@@ -67,8 +68,15 @@ DeserializationError deserializeWUCurrent(WiFiClient &json,
   r.current.wind_deg   = obs["winddir"].as<int>();
 
   JsonObject m = obs["metric"];
-  r.current.temp       = m["temp"]      .as<float>() + 273.15f;
-  r.current.feels_like = m["heatIndex"] .as<float>() + 273.15f;
+  float tempC = m["temp"].as<float>();
+  r.current.temp       = tempC + 273.15f;
+  // Feels-like: heat index only applies in heat, wind chill in cold;
+  // WU returns temp for whichever doesn't apply. Null-safe via | default.
+  {
+    float heatIx = m["heatIndex"] | tempC;
+    float windCh = m["windChill"] | tempC;
+    r.current.feels_like = ((tempC >= 21.f) ? heatIx : windCh) + 273.15f;
+  }
   r.current.dew_point  = m["dewpt"]     .as<float>() + 273.15f;
   r.current.pressure   = static_cast<int>(m["pressure"].as<float>());
   r.current.wind_speed = m["windSpeed"] .as<float>() / 3.6f;
