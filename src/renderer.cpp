@@ -112,7 +112,9 @@ namespace hero {
   const int STATUS_H   = 34;              // top status bar height
   const int BODY_Y0    = STATUS_H;        // 34
   const int BODY_Y1    = 270;             // bottom of current/forecast body
-  const int LCOL_W     = 380;             // left (current conditions) column — screen centre
+  const int LCOL_W     = 400;             // left (current conditions) column width
+                                          // (400 so the sunrise/sunset times in the
+                                          // 5th metric cell clear the column divider)
   const int METRIC_H   = 88;              // bottom metric strip in left column
   const int METRIC_Y0  = BODY_Y1 - METRIC_H; // 182
   const int GRAPH_Y0   = BODY_Y1;         // 270 (top of hourly graph)
@@ -484,21 +486,24 @@ void drawForecast(const owm_daily_t *daily, tm timeInfo) {
     timeInfo.tm_wday = (timeInfo.tm_wday + 1) % 7;
 
     // condition icon
-    drawBmp(colX + 72, yc - 16, getDailyForecastBitmap32(daily[i]), 32, 32,
+    drawBmp(colX + 76, yc - 16, getDailyForecastBitmap32(daily[i]), 32, 32,
             GxEPD_BLACK);
 
     // hi / lo — row 0 (today) uses the stored running max for consistency.
-    // hi at +112 (12pt, up to ~44px for "28°") and lo at +160 so two-digit
-    // temps can't collide (the old +120/+156 pair overlapped).
+    // Positions shifted right (with the wider left column) to close the
+    // whitespace between the temps and the PRECIP column; two-digit hi
+    // (12pt, ~44px) still clears lo at +164, and worst-case lo ("14°",
+    // ends ~594) still clears "100%" precip (right-aligned at 634,
+    // starts ~596).
     float rowMax = (i == 0)
         ? std::max(historyDayMaxTempK(), (float)daily[i].temp.max)
         : (float)daily[i].temp.max;
     String hiStr = String(tempToUnitInt(rowMax)) + "\260";
     String loStr = String(tempToUnitInt(daily[i].temp.min)) + "\260";
     display.setFont(&FONT_12pt8b);
-    drawString(colX + 112, baseY, hiStr, LEFT);
+    drawString(colX + 118, baseY, hiStr, LEFT);
     display.setFont(&FONT_9pt8b);
-    drawString(colX + 160, baseY, loStr, LEFT);
+    drawString(colX + 164, baseY, loStr, LEFT);
 
     // precip probability
     int pop = static_cast<int>(std::round(daily[i].pop * 100.0f));
@@ -582,7 +587,7 @@ void drawLocationDate(const String &city, const String &date) {
   int cityEndX = 4 + getStringWidth(city);
   // PWS station id, smaller, right of the city
   display.setFont(&FONT_8pt8b);
-  drawString(cityEndX + 10, 24, WU_STATION_ID, LEFT);
+  drawString(cityEndX + 12, 24, WU_STATION_ID, LEFT);
   // date (center)
   display.setFont(&FONT_11pt8b);
   drawString(W / 2, 24, date, CENTER);
