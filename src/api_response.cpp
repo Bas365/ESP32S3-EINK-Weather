@@ -13,10 +13,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <vector>
 #include <ArduinoJson.h>
 #include "api_response.h"
 #include "config.h"
+#include "history.h"
 
 /* Deserializes WU PWS Current Conditions v2 response into r.current.
  *
@@ -120,7 +122,21 @@ DeserializationError deserializeWUForecast(WiFiClient &json,
 #endif
   if (error) return error;
 
-  JsonArray daypart = doc["daypart"][0].as<JsonArray>();
+  // daypart[0] is a SINGLE OBJECT whose members are parallel arrays with
+  // 2 entries per day (index 2*day = daytime, 2*day+1 = nighttime).
+  // Today's daytime entries become null in the afternoon (~3pm local).
+  JsonObject dp0 = doc["daypart"][0];
+  JsonArray dpIcon   = dp0["iconCode"];
+  JsonArray dpCloud  = dp0["cloudCover"];
+  JsonArray dpPop    = dp0["precipChance"];
+  JsonArray dpQpf    = dp0["qpf"];
+  JsonArray dpRh     = dp0["relativeHumidity"];
+  JsonArray dpTemp   = dp0["temperature"];
+  JsonArray dpUv     = dp0["uvIndex"];
+  JsonArray dpWdir   = dp0["windDirection"];
+  JsonArray dpWspd   = dp0["windSpeed"];
+  JsonArray dpDon    = dp0["dayOrNight"];
+  JsonArray dpPhrase = dp0["wxPhraseShort"];
 
   // --- Fill daily[] from 5-day forecast entries ---
   int numDays = 0;
@@ -162,33 +178,28 @@ DeserializationError deserializeWUForecast(WiFiClient &json,
     int dpNight = numDays * 2 + 1; // nighttime daypart index
 
     // Prefer daytime daypart; fall back to nighttime if daytime is null
-    bool dayNull = !daypart || daypart[dpDay].isNull() ||
-                   daypart[dpDay]["iconCode"].isNull();
-
+    bool dayNull = dpIcon.isNull() || dpIcon[dpDay].isNull();
     int dpIdx = dayNull ? dpNight : dpDay;
 
-    if (daypart && !daypart[dpIdx].isNull())
+    if (!dpIcon.isNull() && !dpIcon[dpIdx].isNull())
     {
-      JsonObject dp = daypart[dpIdx].as<JsonObject>();
-      JsonVariant icV = dp["iconCode"];
-      JsonVariant ccV = dp["cloudCover"];
-      JsonVariant pcV = dp["precipChance"];
-      JsonVariant rhV = dp["relativeHumidity"];
-      JsonVariant wsV = dp["windSpeed"];
-      JsonVariant wdV = dp["windDirection"];
-      JsonVariant uvV = dp["uvIndex"];
-      JsonVariant phV = dp["wxPhraseShort"];
-
-      d.weather.id          = icV.isNull() ? 44 : icV.as<int>();
+      d.weather.id          = dpIcon[dpIdx].as<int>();
       d.weather.icon        = String(dayNull ? "n" : "d");
-      d.weather.description = phV.isNull() ? String("") : phV.as<String>();
+      d.weather.description = dpPhrase[dpIdx].isNull() ? String("")
+                              : dpPhrase[dpIdx].as<String>();
       d.weather.main        = d.weather.description;
-      d.clouds              = ccV.isNull() ? 0 : ccV.as<int>();
-      d.pop                 = pcV.isNull() ? 0.f : pcV.as<float>() / 100.f;
-      d.humidity            = rhV.isNull() ? 0 : rhV.as<int>();
-      d.wind_speed          = wsV.isNull() ? 0.f : wsV.as<float>() / 3.6f;
-      d.wind_deg            = wdV.isNull() ? 0 : wdV.as<int>();
-      d.uvi                 = uvV.isNull() ? 0.f : uvV.as<float>();
+      d.clouds              = dpCloud[dpIdx] | 0;
+      d.pop                 = (dpPop[dpIdx] | 0) / 100.f;
+      d.humidity            = dpRh[dpIdx]   | 0;
+      d.wind_speed          = (dpWspd[dpIdx] | 0.0f) / 3.6f;
+      d.wind_deg            = dpWdir[dpIdx] | 0;
+      d.uvi                 = dpUv[dpIdx]   | 0.0f;
+    }
+    else
+    {
+      // no daypart data at all — avoid garbage/tornado (id 0) icons
+      d.weather.id   = 44; // N/A
+      d.weather.icon = String("d");
     }
 
     d.dew_point  = 0.f;
@@ -206,50 +217,41 @@ DeserializationError deserializeWUForecast(WiFiClient &json,
     r.current.sunset  = r.daily[0].sunset;
   }
 
-  // --- Fill hourly[] from daypart entries (2 per day, up to 10 entries) ---
-  int numDP = 0;
-  if (daypart)
+  // --- Fallback hourly[]: daypart entries as 12-hourly buckets. ---
+  // Overwritten with true per-hour data by deserializeWUHourly() when the
+  // hourly endpoint is available for this API key.
+  int numH = 0;
+  if (!dpIcon.isNull())
   {
-    for (JsonVariant dpV : daypart)
+    int totalDp = dpIcon.size();
+    for (int k = 0; k < totalDp && numH < OWM_NUM_HOURLY; ++k)
     {
-      if (numDP >= OWM_NUM_HOURLY) break;
-      if (dpV.isNull()) { ++numDP; continue; }
+      if (dpIcon[k].isNull()) continue; // today's expired daytime slot
 
-      JsonObject dp = dpV.as<JsonObject>();
-      if (dp.isNull()) { ++numDP; continue; }
-
-      owm_hourly_t &h = r.hourly[numDP];
-      // Approximate timestamp: day's validTime + 6h (day) or +18h (night)
-      int dayIdx = numDP / 2;
-      bool isNightPart = (numDP % 2) == 1;
+      owm_hourly_t &h = r.hourly[numH];
+      // Timestamps: daily validTimeUtc is 07:00 local (per TWC docs).
+      // Day segment (7am-7pm) -> +6h = 13:00 (midpoint).
+      // Night segment (7pm-7am) -> +17h = 24:00, so the outlook graph's
+      // "next midnight" close lands exactly at hour 24.
+      int dayIdx = k / 2;
+      bool isNightPart = (k % 2) == 1;
       h.dt = (dayIdx < numDays ? r.daily[dayIdx].dt : 0)
-             + (isNightPart ? 18 * 3600LL : 6 * 3600LL);
+             + (isNightPart ? 17 * 3600LL : 6 * 3600LL);
 
-      JsonVariant tempV = dp["temperature"];
-      JsonVariant ccV2  = dp["cloudCover"];
-      JsonVariant rhV2  = dp["relativeHumidity"];
-      JsonVariant wsV2  = dp["windSpeed"];
-      JsonVariant wdV2  = dp["windDirection"];
-      JsonVariant pcV2  = dp["precipChance"];
-      JsonVariant qfV2  = dp["qpf"];
-      JsonVariant uvV2  = dp["uvIndex"];
-      JsonVariant icV2  = dp["iconCode"];
-      JsonVariant donV  = dp["dayOrNight"];
-      JsonVariant phV2  = dp["wxPhraseShort"];
-
-      float tempC    = tempV.isNull() ? 0.f : tempV.as<float>();
-      h.temp         = tempC + 273.15f;
+      h.temp         = (dpTemp[k] | 0.0f) + 273.15f;
       h.feels_like   = h.temp;
-      h.clouds       = ccV2.isNull() ? 0 : ccV2.as<int>();
-      h.humidity     = rhV2.isNull() ? 0 : rhV2.as<int>();
-      h.wind_speed   = wsV2.isNull() ? 0.f : wsV2.as<float>() / 3.6f;
-      h.wind_deg     = wdV2.isNull() ? 0 : wdV2.as<int>();
-      h.pop          = pcV2.isNull() ? 0.f : pcV2.as<float>() / 100.f;
-      h.rain_1h      = qfV2.isNull() ? 0.f : qfV2.as<float>();
-      h.uvi          = uvV2.isNull() ? 0.f : uvV2.as<float>();
-      h.weather.id   = icV2.isNull() ? 44 : icV2.as<int>();
-      h.weather.icon = (!donV.isNull() && donV.as<String>() == "D") ? "d" : "n";
-      h.weather.description = phV2.isNull() ? String("") : phV2.as<String>();
+      h.clouds       = dpCloud[k] | 0;
+      h.humidity     = dpRh[k]    | 0;
+      h.wind_speed   = (dpWspd[k] | 0.0f) / 3.6f;
+      h.wind_deg     = dpWdir[k]  | 0;
+      h.pop          = (dpPop[k]  | 0) / 100.f;
+      h.rain_1h      = dpQpf[k]   | 0.0f;
+      h.uvi          = dpUv[k]    | 0.0f;
+      h.weather.id   = dpIcon[k]  | 44;
+      h.weather.icon = (!dpDon[k].isNull() && dpDon[k].as<String>() == "D")
+                       ? "d" : "n";
+      h.weather.description = dpPhrase[k].isNull() ? String("")
+                              : dpPhrase[k].as<String>();
       h.weather.main = h.weather.description;
 
       h.dew_point  = 0.f;
@@ -258,9 +260,152 @@ DeserializationError deserializeWUForecast(WiFiClient &json,
       h.wind_gust  = 0.f;
       h.snow_1h    = 0.f;
 
-      ++numDP;
+      ++numH;
     }
+  }
+  // invalidate unused slots so the renderer skips them
+  for (; numH < OWM_NUM_HOURLY; ++numH)
+  {
+    r.hourly[numH].dt = 0;
   }
 
   return error;
 } // end deserializeWUForecast
+
+/* Deserializes TWC Hourly Forecast v3 (2-day, 48 entries) into r.hourly[].
+ *
+ * Response shape: parallel arrays at the top level, one entry per hour,
+ * starting at the current hour. Overwrites the coarse daypart-based hourly
+ * fallback written by deserializeWUForecast().
+ */
+DeserializationError deserializeWUHourly(WiFiClient &json,
+                                         owm_resp_onecall_t &r)
+{
+  JsonDocument filter;
+  filter["validTimeUtc"]         = true;
+  filter["temperature"]          = true;
+  filter["temperatureFeelsLike"] = true;
+  filter["precipChance"]         = true;
+  filter["qpf"]                  = true;
+  filter["qpfSnow"]              = true;
+  filter["iconCode"]             = true;
+  filter["dayOrNight"]           = true;
+  filter["windSpeed"]            = true;
+  filter["windDirection"]        = true;
+  filter["windGust"]             = true;
+  filter["relativeHumidity"]     = true;
+  filter["uvIndex"]              = true;
+  filter["cloudCover"]           = true;
+  filter["wxPhraseShort"]        = true;
+
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, json,
+                                               DeserializationOption::Filter(filter));
+#if DEBUG_LEVEL >= 1
+  Serial.println("[debug] WUHourly doc.overflowed() : " + String(doc.overflowed()));
+#endif
+#if DEBUG_LEVEL >= 2
+  serializeJsonPretty(doc, Serial);
+#endif
+  if (error) return error;
+
+  JsonArray tUtc   = doc["validTimeUtc"];
+  if (tUtc.isNull() || tUtc.size() == 0)
+  {
+    return DeserializationError::EmptyInput;
+  }
+  JsonArray temp   = doc["temperature"];
+  JsonArray feels  = doc["temperatureFeelsLike"];
+  JsonArray pop    = doc["precipChance"];
+  JsonArray qpf    = doc["qpf"];
+  JsonArray qpfSn  = doc["qpfSnow"];
+  JsonArray icon   = doc["iconCode"];
+  JsonArray don    = doc["dayOrNight"];
+  JsonArray wspd   = doc["windSpeed"];
+  JsonArray wdir   = doc["windDirection"];
+  JsonArray wgust  = doc["windGust"];
+  JsonArray rh     = doc["relativeHumidity"];
+  JsonArray uv     = doc["uvIndex"];
+  JsonArray cloud  = doc["cloudCover"];
+  JsonArray phrase = doc["wxPhraseShort"];
+
+  int n = 0;
+  for (JsonVariant v : tUtc)
+  {
+    if (n >= OWM_NUM_HOURLY) break;
+
+    owm_hourly_t &h = r.hourly[n];
+    h.dt           = v.as<int64_t>();
+    h.temp         = (temp[n]  | 0.0f) + 273.15f;
+    h.feels_like   = feels[n].isNull() ? h.temp : feels[n].as<float>() + 273.15f;
+    h.pop          = (pop[n]   | 0) / 100.f;
+    h.rain_1h      = qpf[n]    | 0.0f;
+    h.snow_1h      = qpfSn[n]  | 0.0f;
+    h.wind_speed   = (wspd[n]  | 0.0f) / 3.6f;
+    h.wind_gust    = (wgust[n] | 0.0f) / 3.6f;
+    h.wind_deg     = wdir[n]   | 0;
+    h.humidity     = rh[n]     | 0;
+    h.uvi          = uv[n]     | 0.0f;
+    h.clouds       = cloud[n]  | 0;
+    h.weather.id   = icon[n]   | 44;
+    h.weather.icon = (!don[n].isNull() && don[n].as<String>() == "D")
+                     ? "d" : "n";
+    h.weather.description = phrase[n].isNull() ? String("")
+                            : phrase[n].as<String>();
+    h.weather.main = h.weather.description;
+
+    h.dew_point  = 0.f;
+    h.pressure   = 0;
+    h.visibility = 0;
+
+    ++n;
+  }
+  // invalidate unused slots so the renderer skips them
+  for (; n < OWM_NUM_HOURLY; ++n)
+  {
+    r.hourly[n].dt = 0;
+  }
+
+  return error;
+} // end deserializeWUHourly
+
+/* Deserializes WU PWS Hourly History v2 (today) and queues each hour's
+ * average temperature into the history module (historyBackfill).
+ *
+ * This backfills graph hours the device slept through (BED_TIME..WAKE_TIME)
+ * with actual station readings so the outlook graph is continuous from 00:00.
+ * Does not modify r.
+ */
+DeserializationError deserializeWUHistory(WiFiClient &json,
+                                          owm_resp_onecall_t &r)
+{
+  (void)r;
+
+  JsonDocument filter;
+  JsonObject obsFilter = filter["observations"].add<JsonObject>();
+  obsFilter["epoch"]             = true;
+  obsFilter["metric"]["tempAvg"] = true;
+
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, json,
+                                               DeserializationOption::Filter(filter));
+#if DEBUG_LEVEL >= 1
+  Serial.println("[debug] WUHistory doc.overflowed() : " + String(doc.overflowed()));
+#endif
+  if (error) return error;
+
+  time_t now = time(nullptr);
+  tm nowLocal = *localtime(&now);
+
+  for (JsonObject obs : doc["observations"].as<JsonArray>())
+  {
+    if (obs["epoch"].isNull() || obs["metric"]["tempAvg"].isNull()) continue;
+    time_t ts = obs["epoch"].as<int64_t>();
+    tm lt = *localtime(&ts);
+    if (lt.tm_yday != nowLocal.tm_yday || lt.tm_year != nowLocal.tm_year)
+      continue; // only today's hours
+    historyBackfill(lt.tm_hour, obs["metric"]["tempAvg"].as<float>() + 273.15f);
+  }
+
+  return error;
+} // end deserializeWUHistory

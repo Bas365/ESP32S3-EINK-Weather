@@ -719,6 +719,22 @@ const uint8_t *getCurrentConditionsBitmap196(const owm_current_t &current,
   return getConditionsBitmap<196>(id, day, moon, cloudy, windy);
 } // end getCurrentConditionsBitmap196
 
+/* Same as getCurrentConditionsBitmap196 but returns the 96x96 bitmap (used by
+ * the current-conditions block in the Hero layout — 196 is too tall for the
+ * space between the status bar and the metric strip and overlapped both).
+ */
+const uint8_t *getCurrentConditionsBitmap96(const owm_current_t &current,
+                                            const owm_daily_t   &today)
+{
+  const int id = current.weather.id;
+  const bool day = isDay(current.weather.icon);
+  const bool moon = isMoonInSky(current.dt, today.moonrise, today.moonset,
+                                today.moon_phase);
+  const bool cloudy = isCloudy(current.clouds);
+  const bool windy = isWindy(current.wind_speed, current.wind_gust);
+  return getConditionsBitmap<96>(id, day, moon, cloudy, windy);
+} // end getCurrentConditionsBitmap96
+
 /* Same as getCurrentConditionsBitmap196 but returns the 64x64 bitmap (used by
  * the current-conditions block in the Hero layout).
  */

@@ -30,6 +30,7 @@
 // additional libraries
 #include <Adafruit_BusIO_Register.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 
 // header files
 #include "_locale.h"
@@ -200,6 +201,11 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
     http.end();
     Serial.println("  " + String(httpResponse, DEC) + " "
                    + getHttpResponsePhrase(httpResponse));
+    // Auth errors are permanent (endpoint not in the API key's
+    // entitlements per TWC docs) — retrying is pointless.
+    if (httpResponse == HTTP_CODE_UNAUTHORIZED
+     || httpResponse == HTTP_CODE_FORBIDDEN)
+      break;
     ++attempts;
   }
   return httpResponse;
@@ -234,6 +240,43 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
                      }, r);
   if (status != HTTP_CODE_OK) return status;
 
+  // --- hourly forecast (2-day, 48 entries) — optional ---
+  // Gives the outlook graph true per-hour resolution. TWC endpoints are
+  // individually authorized per API key; free PWS keys typically only have
+  // the 5-day daily forecast. A 401/403 is remembered in NVS so the
+  // unauthorized endpoint is never requested again (saves ~3s per refresh).
+  // On failure we keep the 12-hourly daypart-based hourly[] fallback
+  // already written by the 5-day forecast.
+  Preferences hPrefs;
+  hPrefs.begin(NVS_NAMESPACE, false);
+  bool hourlyDenied = hPrefs.getBool("wuNoHourly", false);
+  if (!hourlyDenied)
+  {
+    String hUri = "/v3/wx/forecast/hourly/2day?geocode=" + LAT + "," + LON
+                  + "&format=json&units=m&language=" + WU_LANGUAGE
+                  + "&apiKey=" + WU_APIKEY;
+    String hSanitized = String("/v3/wx/forecast/hourly/2day?geocode=") + LAT + "," + LON
+                        + "&format=json&units=m&language=" + WU_LANGUAGE
+                        + "&apiKey={API key}";
+
+    int hStatus = wuGet(client, hSanitized, hUri,
+                        [](WiFiClient &s, owm_resp_onecall_t &o) {
+                          return deserializeWUHourly(s, o);
+                        }, r);
+    if (hStatus == HTTP_CODE_UNAUTHORIZED || hStatus == HTTP_CODE_FORBIDDEN)
+    {
+      hPrefs.putBool("wuNoHourly", true);
+      Serial.println("[info] Hourly forecast not in API key entitlements; "
+                     "will not request it again (using daypart data)");
+    }
+    else if (hStatus != HTTP_CODE_OK)
+    {
+      Serial.println("[info] Hourly forecast unavailable (HTTP "
+                     + String(hStatus) + "); using 12-hour daypart data");
+    }
+  }
+  hPrefs.end();
+
   // --- PWS current conditions ---
   String cUri = "/v2/pws/observations/current?stationId=" + WU_STATION_ID
                 + "&format=json&units=m&apiKey=" + WU_APIKEY;
@@ -245,6 +288,33 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
                    return deserializeWUCurrent(s, o);
                  }, r);
   if (status != HTTP_CODE_OK) return status;
+
+  // --- PWS hourly history (today) — optional ---
+  // Backfills graph hours the device slept through with actual station
+  // readings so the outlook graph is continuous from 00:00. Non-fatal.
+  time_t nowT = time(nullptr);
+  tm nowLocal = *localtime(&nowT);
+  if (nowLocal.tm_year > 100 && nowLocal.tm_hour > 0) // time valid, not 00:xx
+  {
+    char dateBuf[9];
+    snprintf(dateBuf, sizeof(dateBuf), "%04d%02d%02d",
+             nowLocal.tm_year + 1900, nowLocal.tm_mon + 1, nowLocal.tm_mday);
+    String yUri = "/v2/pws/history/hourly?stationId=" + WU_STATION_ID
+                  + "&format=json&units=m&date=" + dateBuf
+                  + "&apiKey=" + WU_APIKEY;
+    String ySanitized = String("/v2/pws/history/hourly?stationId=") + WU_STATION_ID
+                        + "&format=json&units=m&date=" + dateBuf
+                        + "&apiKey={API key}";
+    int yStatus = wuGet(client, ySanitized, yUri,
+                        [](WiFiClient &s, owm_resp_onecall_t &o) {
+                          return deserializeWUHistory(s, o);
+                        }, r);
+    if (yStatus != HTTP_CODE_OK)
+    {
+      Serial.println("[info] PWS hourly history unavailable (HTTP "
+                     + String(yStatus) + "); graph starts at first reading");
+    }
+  }
 
   // --- Patch current conditions using forecast data ---
   // PWS does not provide icon, sunrise/sunset, clouds or visibility
@@ -258,13 +328,21 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
                ? (r.current.dt >= r.current.sunrise && r.current.dt < r.current.sunset)
                : true;
 
-  int dpIdx = isDay ? 0 : 1;
-  r.current.weather.id          = r.hourly[dpIdx].weather.id;
-  r.current.weather.main        = r.hourly[dpIdx].weather.main;
-  r.current.weather.description = r.hourly[dpIdx].weather.description;
-  r.current.weather.icon        = String(isDay ? "d" : "n");
-  r.current.clouds              = r.hourly[dpIdx].clouds;
-  r.current.visibility          = 10000;
+  // hourly[0] is the entry closest to now: the current hour when the hourly
+  // endpoint succeeded, otherwise the first valid daypart bucket.
+  if (r.hourly[0].dt != 0)
+  {
+    r.current.weather.id          = r.hourly[0].weather.id;
+    r.current.weather.main        = r.hourly[0].weather.main;
+    r.current.weather.description = r.hourly[0].weather.description;
+    r.current.clouds              = r.hourly[0].clouds;
+  }
+  else
+  {
+    r.current.weather.id = 44; // N/A
+  }
+  r.current.weather.icon = String(isDay ? "d" : "n");
+  r.current.visibility   = 10000;
 
   return HTTP_CODE_OK;
 } // getWUonecall

@@ -17,6 +17,12 @@
 void historyUpdate(float currentTempK, float currentPopPct,
                    float dailyMaxTempK, const tm &nowLocal);
 
+// Queue a backfill reading (from the WU PWS hourly-history API) for an hour
+// of today. Applied by the next historyUpdate() call, and only to hours that
+// don't already have a recorded reading. Fills the gap left by overnight
+// deep sleep (BED_TIME..WAKE_TIME) so the graph is continuous from 00:00.
+void historyBackfill(int hour, float tempK);
+
 // Accessors for the in-RAM record populated by historyUpdate().
 bool  historyHas(int hour);       // true if hour (0..23) has a recorded reading
 float historyTempK(int hour);     // recorded temperature in Kelvin

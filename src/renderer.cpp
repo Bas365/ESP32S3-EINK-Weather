@@ -299,8 +299,11 @@ void drawCurrentConditions(const owm_current_t &current,
   mHLine(0, LCOL_W, METRIC_Y0, 2);
 
   // ---- weather icon + big temperature ------------------------------------
-  // 196x196 icon anchored at top-left of body; metric strip draws on top
-  drawBmp(0, 0, getCurrentConditionsBitmap196(current, today), 196, 196,
+  // 96x96 icon, fully inside the left-column body zone (y 36..150): clears
+  // the status bar rule (y34), the condition/feels-like text line
+  // (glyphs from ~y151), and the metric strip rule (y182). The old 196x196
+  // icon overlapped the status bar and both rules.
+  drawBmp(44, 44, getCurrentConditionsBitmap96(current, today), 96, 96,
           GxEPD_BLACK);
 
   const int tempBaseY = 128;
@@ -458,16 +461,18 @@ void drawForecast(const owm_daily_t *daily, tm timeInfo) {
     drawBmp(colX + 72, yc - 16, getDailyForecastBitmap32(daily[i]), 32, 32,
             GxEPD_BLACK);
 
-    // hi / lo — row 0 (today) uses the stored running max for consistency
+    // hi / lo — row 0 (today) uses the stored running max for consistency.
+    // hi at +112 (12pt, up to ~44px for "28°") and lo at +160 so two-digit
+    // temps can't collide (the old +120/+156 pair overlapped).
     float rowMax = (i == 0)
         ? std::max(historyDayMaxTempK(), (float)daily[i].temp.max)
         : (float)daily[i].temp.max;
     String hiStr = String(tempToUnitInt(rowMax)) + "\260";
     String loStr = String(tempToUnitInt(daily[i].temp.min)) + "\260";
     display.setFont(&FONT_12pt8b);
-    drawString(colX + 120, baseY, hiStr, LEFT);
+    drawString(colX + 112, baseY, hiStr, LEFT);
     display.setFont(&FONT_9pt8b);
-    drawString(colX + 156, baseY, loStr, LEFT);
+    drawString(colX + 160, baseY, loStr, LEFT);
 
     // precip probability
     int pop = static_cast<int>(std::round(daily[i].pop * 100.0f));
@@ -523,6 +528,9 @@ void drawAlerts(std::vector<owm_alerts_t> &alerts, const String &city,
   if (num_valid_alerts >= 1) {
     owm_alerts_t &cur_alert = alerts[alert_indices[0]];
     toTitleCase(cur_alert.event);
+    // clear a white band first — this line sits on top of the current
+    // conditions icon, which would otherwise make the text unreadable
+    mFillRect(4, STATUS_H + 2, LCOL_W - 8, 38, GxEPD_WHITE);
     drawBmp(8, STATUS_H + 4, getAlertBitmap32(cur_alert), 32, 32, ACCENT_COLOR);
     display.setFont(&FONT_11pt8b);
     drawMultiLnString(46, STATUS_H + 25, cur_alert.event, LEFT, LCOL_W - 60, 1,
@@ -603,10 +611,12 @@ void drawOutlookGraph(const owm_hourly_t *hourly, const owm_daily_t *daily,
   drawString(W - 74, GRAPH_Y0 + 19, "PRECIP %", LEFT);
 
   // plot area
-  const int xPos0 = 34;            // room for left temp labels
+  const int xPos0 = 44;            // room for left temp labels (fits "-10°")
   int xPos1 = W - 54;              // room for right precip labels
   const int yPos0 = GRAPH_Y0 + 32; // top of plot
-  const int yPos1 = H - 18;        // baseline (room for hour labels)
+  const int yPos1 = H - 24;        // baseline; hour labels (baseline +20)
+                                   // must stay inside EFF_HEIGHT or the
+                                   // physical frame bezel clips them
 
   // --- assemble TODAY's curve: recorded actuals (past) + forecast (future) --
   const int todayYday = timeInfo.tm_yday;
@@ -712,7 +722,8 @@ void drawOutlookGraph(const owm_hourly_t *hourly, const owm_daily_t *daily,
 
     if (precipBoundMax > 0) {
 #ifdef UNITS_HOURLY_PRECIP_POP
-      dataStr = String(100 - (i * (100 / yMajorTicks))) + "%";
+      dataStr = String(static_cast<int>(
+                    std::round(100.0f - i * (100.0f / yMajorTicks)))) + "%";
 #else
       dataStr = String(static_cast<int>(precipBoundMax -
                                         (i * precipBoundMax / yMajorTicks))) +
@@ -737,10 +748,17 @@ void drawOutlookGraph(const owm_hourly_t *hourly, const owm_daily_t *daily,
     return static_cast<int>(std::round(yPos1 - yPxPerUnit * (t - tempBoundMin)));
   };
 
-  // precip bars (one per 3h slot), diagonal-hatch fill + outline
+  // precip bars (one per plotted point), diagonal-hatch fill + outline.
+  // Bar half-width adapts to the smallest spacing between points (1h with
+  // hourly data, 12h with daypart fallback) so bars never overlap.
   float yPxPerPrecip =
       (precipBoundMax > 0) ? (yPos1 - yPos0) / precipBoundMax : 0;
-  int barHalf = static_cast<int>((xSpan / 24.0f) * 1.5f * 0.8f);
+  float minDh = 3.0f;
+  for (size_t k = 1; k < hHour.size(); ++k)
+    minDh = std::min(minDh, hHour[k] - hHour[k - 1]);
+  if (hHour.size() < 2) minDh = 1.0f;
+  int barHalf =
+      std::max(2, static_cast<int>((xSpan / 24.0f) * minDh * 0.4f));
   for (size_t k = 0; k < hHour.size(); ++k) {
     float pv = hPrecip[k];
     if (!(precipBoundMax > 0 && pv > 0))

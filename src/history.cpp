@@ -19,6 +19,17 @@ struct DayHistory {
 static DayHistory g_hist;
 static bool g_loaded = false;
 
+// Pending backfill readings (from WU PWS hourly history), merged into g_hist
+// by historyUpdate().
+static int16_t  g_bfTempK10[24];
+static uint32_t g_bfFilled = 0;
+
+void historyBackfill(int hour, float tempK) {
+  if (hour < 0 || hour >= 24) return;
+  g_bfTempK10[hour] = (int16_t)lroundf(tempK * 10.0f);
+  g_bfFilled |= (1UL << hour);
+}
+
 static int32_t dayKeyOf(const tm &t) {
   return (int32_t)t.tm_year * 1000 + t.tm_yday;
 }
@@ -39,6 +50,15 @@ void historyUpdate(float currentTempK, float currentPopPct,
   if (!ok || g_hist.dayKey != today) {
     memset(&g_hist, 0, sizeof(g_hist));
     g_hist.dayKey = today;
+  }
+
+  // Merge queued backfill readings into hours without a recorded reading
+  for (int bh = 0; bh < 24; ++bh) {
+    if ((g_bfFilled & (1UL << bh)) && !(g_hist.filled & (1UL << bh))) {
+      g_hist.tempK10[bh] = g_bfTempK10[bh];
+      g_hist.pop[bh] = 0; // PWS history has no precip probability
+      g_hist.filled |= (1UL << bh);
+    }
   }
 
   int h = nowLocal.tm_hour;
