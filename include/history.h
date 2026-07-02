@@ -7,6 +7,7 @@
 #define __HISTORY_H__
 
 #include <time.h>
+#include "api_response.h"
 
 // Load today's record from NVS, store the current reading into this hour's
 // slot, and persist. Resets the record when the day changes.
@@ -22,6 +23,15 @@ void historyUpdate(float currentTempK, float currentPopPct,
 // don't already have a recorded reading. Fills the gap left by overnight
 // deep sleep (BED_TIME..WAKE_TIME) so the graph is continuous from 00:00.
 void historyBackfill(int hour, float tempK);
+
+// Store the forecast precipitation probabilities for today and tomorrow in
+// NVS. Called every refresh; the record survives overnight deep sleep so
+// backfilled pre-wake hours (which have station temps but no live pop) can
+// show the precip chance that was forecast for them the evening before.
+// Handles both per-hour data (hourly endpoint) and 12-hour daypart buckets
+// (free-key fallback; the bucket's pop is spread across its covered hours).
+void historyStoreForecastPops(const owm_hourly_t *hourly, int count,
+                              const tm &nowLocal);
 
 // Accessors for the in-RAM record populated by historyUpdate().
 bool  historyHas(int hour);       // true if hour (0..23) has a recorded reading

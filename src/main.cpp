@@ -899,6 +899,10 @@ void setup() {
   String dateStr;
   getDateStr(dateStr, &timeInfo);
 
+  // Persist forecast precip probabilities (today + tomorrow) so pre-wake
+  // hours backfilled after overnight deep sleep can show precip bars.
+  historyStoreForecastPops(owm_onecall.hourly, OWM_NUM_HOURLY, timeInfo);
+
   // Record today's hourly temp/precip into history for the outlook graph.
   historyUpdate(owm_onecall.current.temp, owm_onecall.hourly[0].pop * 100.0f,
                 owm_onecall.daily[0].temp.max, timeInfo);
