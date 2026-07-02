@@ -84,6 +84,7 @@ typedef struct owm_current
   int     wind_deg;         // Wind direction, degrees (meteorological)
   float   rain_1h;          // (where available) Rain volume for last hour, mm
   float   snow_1h;          // (where available) Snow volume for last hour, mm
+  float   precip_total;     // (WU PWS) Total accumulated precipitation today, mm
   owm_weather_t         weather;
 } owm_current_t;
 

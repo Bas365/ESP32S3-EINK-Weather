@@ -44,6 +44,7 @@ DeserializationError deserializeWUCurrent(WiFiClient &json,
   obsFilter["metric"]["windGust"]    = true;
   obsFilter["metric"]["pressure"]    = true;
   obsFilter["metric"]["precipRate"]  = true;
+  obsFilter["metric"]["precipTotal"] = true;
 
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, json,
@@ -81,7 +82,8 @@ DeserializationError deserializeWUCurrent(WiFiClient &json,
   r.current.pressure   = static_cast<int>(m["pressure"].as<float>());
   r.current.wind_speed = m["windSpeed"] .as<float>() / 3.6f;
   r.current.wind_gust  = m["windGust"]  .as<float>() / 3.6f;
-  r.current.rain_1h    = m["precipRate"].as<float>();
+  r.current.rain_1h      = m["precipRate"].as<float>();
+  r.current.precip_total = m["precipTotal"] | 0.0f; // today's rainfall, mm
 
   // clouds, visibility, sunrise, sunset, weather: patched by getWUonecall()
 

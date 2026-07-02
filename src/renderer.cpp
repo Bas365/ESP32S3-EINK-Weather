@@ -365,12 +365,12 @@ void drawCurrentConditions(const owm_current_t &current,
   display.setFont(&FONT_11pt8b);
   drawString(LCOL_W - 12, METRIC_Y0 - 12, feelsStr, RIGHT);
 
-  // ---- metric strip (4 cells) --------------------------------------------
-  const int cellW = LCOL_W / 4; // 88
+  // ---- metric strip (5 cells: wind / rain / humidity / UV / sun) ---------
+  const int cellW = LCOL_W / 5; // 76
   const int iconY = METRIC_Y0 + 8;
   const int valY = METRIC_Y0 + 58;
   const int lblY = METRIC_Y0 + 76;
-  for (int i = 1; i < 4; ++i)
+  for (int i = 1; i < 5; ++i)
     mVLine(i * cellW, METRIC_Y0 + 6, BODY_Y1 - 6, 1, GxEPD_BLACK);
 
   // cell 0: wind
@@ -389,16 +389,27 @@ void drawCurrentConditions(const owm_current_t &current,
   dataStr += String(getCompassPointNotation(current.wind_deg));
   drawString(cx, lblY, dataStr, CENTER);
 
-  // cell 1: humidity
+  // cell 1: today's total rainfall (PWS accumulated precip, mm)
   cx = 1 * cellW + cellW / 2;
+  drawBmp(cx - 16, iconY, wi_rain_32x32, 32, 32, GxEPD_BLACK);
+  display.setFont(&FONT_14pt8b);
+  float rainMm = std::max(current.precip_total, 0.0f);
+  dataStr = (rainMm >= 99.95f) ? String((int)std::round(rainMm))
+                               : String(rainMm, 1);
+  drawString(cx, valY, dataStr, CENTER);
+  display.setFont(&FONT_6pt8b);
+  drawString(cx, lblY, "MM TODAY", CENTER);
+
+  // cell 2: humidity
+  cx = 2 * cellW + cellW / 2;
   drawBmp(cx - 16, iconY, wi_humidity_32x32, 32, 32, GxEPD_BLACK);
   display.setFont(&FONT_14pt8b);
   drawString(cx, valY, String(current.humidity) + "%", CENTER);
   display.setFont(&FONT_6pt8b);
   drawString(cx, lblY, "HUMIDITY", CENTER);
 
-  // cell 2: UV index
-  cx = 2 * cellW + cellW / 2;
+  // cell 3: UV index
+  cx = 3 * cellW + cellW / 2;
   drawBmp(cx - 16, iconY, wi_day_sunny_32x32, 32, 32, GxEPD_BLACK);
   unsigned int uvi =
       static_cast<unsigned int>(std::max(std::round(current.uvi), 0.0f));
@@ -407,22 +418,28 @@ void drawCurrentConditions(const owm_current_t &current,
   display.setFont(&FONT_6pt8b);
   dataStr = String("UV ") + String(getUVIdesc(uvi));
   dataStr.toUpperCase();
+  // narrower cells: drop the "UV " prefix if the label won't fit
+  if (getStringWidth(dataStr) > cellW - 4)
+  {
+    dataStr = String(getUVIdesc(uvi));
+    dataStr.toUpperCase();
+  }
   drawString(cx, lblY, dataStr, CENTER);
 
-  // cell 3: sunrise / sunset
-  int cellX = 3 * cellW;
-  drawBmp(cellX + 4, METRIC_Y0 + 8, wi_sunrise_32x32, 32, 32, GxEPD_BLACK);
-  drawBmp(cellX + 4, METRIC_Y0 + 46, wi_sunset_32x32, 32, 32, GxEPD_BLACK);
-  display.setFont(&FONT_10pt8b);
+  // cell 4: sunrise / sunset
+  int cellX = 4 * cellW;
+  drawBmp(cellX + 2, METRIC_Y0 + 8, wi_sunrise_32x32, 32, 32, GxEPD_BLACK);
+  drawBmp(cellX + 2, METRIC_Y0 + 46, wi_sunset_32x32, 32, 32, GxEPD_BLACK);
+  display.setFont(&FONT_8pt8b);
   time_t ts = current.sunrise;
   tm *ti = localtime(&ts);
   _strftime(timeBuffer, sizeof(timeBuffer), TIME_FORMAT, ti);
-  drawString(cellX + 38, METRIC_Y0 + 30, timeBuffer, LEFT);
+  drawString(cellX + 36, METRIC_Y0 + 30, timeBuffer, LEFT);
   memset(timeBuffer, '\0', sizeof(timeBuffer));
   ts = current.sunset;
   ti = localtime(&ts);
   _strftime(timeBuffer, sizeof(timeBuffer), TIME_FORMAT, ti);
-  drawString(cellX + 38, METRIC_Y0 + 68, timeBuffer, LEFT);
+  drawString(cellX + 36, METRIC_Y0 + 68, timeBuffer, LEFT);
 
   return;
 }
@@ -562,6 +579,10 @@ void drawLocationDate(const String &city, const String &date) {
   // city (left)
   display.setFont(&FONT_12pt8b);
   drawString(4, 24, city, LEFT, ACCENT_COLOR);
+  int cityEndX = 4 + getStringWidth(city);
+  // PWS station id, smaller, right of the city
+  display.setFont(&FONT_8pt8b);
+  drawString(cityEndX + 10, 24, WU_STATION_ID, LEFT);
   // date (center)
   display.setFont(&FONT_11pt8b);
   drawString(W / 2, 24, date, CENTER);
