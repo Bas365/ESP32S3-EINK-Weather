@@ -168,11 +168,6 @@ static void scanNetworks() {
   Serial.printf("[setup] Found %d networks\n", scannedCount);
 }
 
-static int rssiToPercent(int rssi) {
-  int pct = 2 * (rssi + 100); // -100dBm -> 0%, -50dBm -> 100%
-  return constrain(pct, 0, 100);
-}
-
 static String buildPage(const String &msg) {
   SavedLoc locs[MAX_SAVED_LOCATIONS];
   int nLocs = loadSavedLocations(locs);
@@ -241,9 +236,7 @@ static String buildPage(const String &msg) {
     page += "> " + esc;
     if (scanned[i].locked)
       page += F(" &#128274;");
-    page += F("<span class='sig'>");
-    page += String(rssiToPercent(scanned[i].rssi));
-    page += F("%</span></label></div>");
+    page += F("</label></div>");
   }
   page += F("<div class='opt'><label>"
             "<input type='radio' name='ssid' value='__other__'");
@@ -284,11 +277,13 @@ static String buildPage(const String &msg) {
             "<label>City name (shown on display)</label>"
             "<input type='text' name='city' value='");
   page += (activeLoc < 0) ? htmlEscape(CITY_STRING) : String("");
-  page += F("'><label>Latitude</label>"
-            "<input type='text' name='lat' inputmode='decimal' value='");
+  // NOTE: no inputmode='decimal' on lat/lon - the iPhone decimal keypad has
+  // no minus key, and southern/western coordinates need negatives.
+  page += F("'><label>Latitude (negative for south)</label>"
+            "<input type='text' name='lat' autocomplete='off' value='");
   page += (activeLoc < 0) ? htmlEscape(LAT) : String("");
-  page += F("'><label>Longitude</label>"
-            "<input type='text' name='lon' inputmode='decimal' value='");
+  page += F("'><label>Longitude (negative for west)</label>"
+            "<input type='text' name='lon' autocomplete='off' value='");
   page += (activeLoc < 0) ? htmlEscape(LON) : String("");
   page += F("'><div class='hint'>Find coordinates at latlong.net</div>"
             "<label>Weather Underground station ID</label>"

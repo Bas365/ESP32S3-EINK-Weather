@@ -827,20 +827,20 @@ void drawOutlookGraph(const owm_hourly_t *hourly, const owm_daily_t *daily,
     display.drawLine(x0 - 1, y0, x1 - 1, y1, ACCENT_COLOR);
   }
 
-  // "now" marker: dotted vertical line at the time of this refresh, so you
+  // "now" marker: dashed vertical line at the time of this refresh, so you
   // can see at a glance whereabouts in the day the data was last updated.
-  // (Panel is 1-bit black/white; drawing every 2nd pixel reads as grey.)
+  // Extends a few px above the top (100% precip) gridline, while keeping
+  // clear space below the TEMP / TODAY-HOURLY / PRECIP header row.
   {
     float nowHod = timeInfo.tm_hour + timeInfo.tm_min / 60.0f;
     if (nowHod >= 0.0f && nowHod <= 24.0f) {
       int xn = static_cast<int>(std::round(xOf(nowHod))) + MARGIN_X;
-      for (int y = yPos0 + MARGIN_Y; y <= yPos1 + MARGIN_Y; y += 2)
-        display.drawPixel(xn, y, GxEPD_BLACK);
-      // small solid tick at the top and bottom so the marker is easy to spot
-      display.drawLine(xn, yPos0 + MARGIN_Y, xn, yPos0 + 4 + MARGIN_Y,
-                       GxEPD_BLACK);
-      display.drawLine(xn, yPos1 - 4 + MARGIN_Y, xn, yPos1 + MARGIN_Y,
-                       GxEPD_BLACK);
+      const int yTop = yPos0 - 6 + MARGIN_Y; // above the 100% line, below
+                                             // the header text
+      const int yBot = yPos1 + MARGIN_Y;
+      for (int y = yTop; y <= yBot; ++y)
+        if (((y - yTop) % 7) < 4) // 4px dash, 3px gap
+          display.drawPixel(xn, y, GxEPD_BLACK);
     }
   }
 

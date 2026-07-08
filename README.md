@@ -58,12 +58,12 @@ reflashing:
 
 1. Press **KEY1** on the driver board (or hold it while powering on). The
    display shows setup instructions.
-2. On your phone, join the open WiFi network: **TRMNL-Setup**
+2. On your phone, join the open WiFi network: **Weather_EINK_Setup**
 3. A setup page opens automatically (captive portal). If it doesn't,
    browse to http://192.168.4.1
-4. Pick your WiFi network from the scanned list (signal strength shown;
-   "Other network..." for hidden SSIDs), enter the password, pick a saved
-   forecast location or enter a new one, then tap **Save & restart**
+4. Pick your WiFi network from the scanned list ("Other network..." for
+   hidden SSIDs), enter the password, pick a saved forecast location or
+   enter a new one, then tap **Save & restart**
 5. The device restarts and connects with the new settings
 
 Notes:
