@@ -33,6 +33,7 @@
 #include "display_utils.h"
 #include "icons/icons_196x196.h"
 #include "renderer.h"
+#include "setup_portal.h"
 #include "watchdog.h"
 
 // Firmware version - update this when releasing new versions
@@ -375,6 +376,42 @@ bool fetchAndDisplayNextcloudImage(const char *filename) {
   return true;
 }
 
+/* Draw setup-mode instructions on the e-ink display */
+void drawSetupScreen() {
+  initDisplay();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+    display.setTextColor(GxEPD_BLACK);
+    display.setFont(&FONT_22pt8b);
+    display.setCursor(90, 120);
+    display.print("WiFi Setup Mode");
+    display.setFont(&FONT_14pt8b);
+    display.setCursor(90, 200);
+    display.print("1. On your phone, join the WiFi network:");
+    display.setFont(&FONT_16pt8b);
+    display.setCursor(130, 250);
+    display.print(SETUP_AP_SSID);
+    display.setFont(&FONT_14pt8b);
+    display.setCursor(90, 320);
+    display.print("2. A setup page should open automatically.");
+    display.setCursor(90, 360);
+    display.print("   If not, browse to: http://192.168.4.1");
+    display.setFont(&FONT_10pt8b);
+    display.setCursor(90, 430);
+    display.print("Times out after 5 minutes and resumes normal operation.");
+  } while (display.nextPage());
+  powerOffDisplay();
+}
+
+/* Enter setup mode: show instructions, run the captive portal, restart */
+void enterSetupMode() {
+  Serial.println("KEY1 pressed - entering WiFi setup mode");
+  drawSetupScreen();
+  runSetupPortal(); // restarts the device itself on save
+  // Portal timed out - restart to resume a normal refresh cycle
+  ESP.restart();
+}
+
 /* Check for double-tap and cycle display mode */
 bool checkDoubleTap() {
   esp_sleep_wakeup_cause_t wakeup_reason = esp_sleep_get_wakeup_cause();
@@ -575,10 +612,15 @@ void beginDeepSleep(unsigned long startTime, tm *timeInfo) {
   // Enable timer wake
   esp_sleep_enable_timer_wakeup(sleepDuration * 1000000ULL);
 
-  // Enable GPIO wake for button press (ESP32-S3)
-  // Configure button pin for wake
+  // Enable GPIO wake for button presses (ESP32-S3):
+  // KEY3 = refresh / mode change, KEY1 = WiFi setup portal
   pinMode(PIN_BUTTON, INPUT_PULLUP);
-  esp_sleep_enable_ext1_wakeup(1ULL << PIN_BUTTON, ESP_EXT1_WAKEUP_ALL_LOW);
+  pinMode(PIN_BUTTON_KEY1, INPUT_PULLUP);
+  rtc_gpio_pullup_en((gpio_num_t)PIN_BUTTON_KEY1);
+  rtc_gpio_pulldown_dis((gpio_num_t)PIN_BUTTON_KEY1);
+  esp_sleep_enable_ext1_wakeup((1ULL << PIN_BUTTON) |
+                                   (1ULL << PIN_BUTTON_KEY1),
+                               BTN_WAKE_MODE);
 
   Serial.print(TXT_AWAKE_FOR);
   Serial.println(" " + String((millis() - startTime) / 1000.0, 3) + "s");
@@ -614,16 +656,29 @@ void setup() {
         "WARNING: Device was reset by watchdog - possible freeze detected!");
   }
 
+  // Load runtime config (NVS overrides from the setup portal, else
+  // secrets.h defaults) before anything uses WiFi/location settings
+  loadRuntimeConfig();
+
   // Check wake reason and handle button press
   esp_sleep_wakeup_cause_t wakeup_reason = esp_sleep_get_wakeup_cause();
   bool buttonPressed = false;
   bool doubleTap = false;
+  bool setupRequested = false;
 
   switch (wakeup_reason) {
   case ESP_SLEEP_WAKEUP_TIMER:
     Serial.println("Wake: Timer");
     break;
-  case ESP_SLEEP_WAKEUP_GPIO: {
+  case ESP_SLEEP_WAKEUP_GPIO:
+  case ESP_SLEEP_WAKEUP_EXT1: {
+    // Which button woke us? ext1 status is a bitmask of RTC pads
+    uint64_t wakePins = esp_sleep_get_ext1_wakeup_status();
+    if (wakePins & (1ULL << PIN_BUTTON_KEY1)) {
+      Serial.println("Wake: KEY1 - WiFi setup requested");
+      setupRequested = true;
+      break;
+    }
     Serial.println("Wake: Button press - checking for double tap...");
     buttonPressed = true;
 
@@ -663,13 +718,24 @@ void setup() {
     break;
   }
   case ESP_SLEEP_WAKEUP_EXT0:
-  case ESP_SLEEP_WAKEUP_EXT1:
     Serial.println("Wake: External");
     break;
   default:
     Serial.println("Wake: Power on / Reset");
     currentDisplayMode = MODE_WEATHER; // Reset to weather on power-on
+    // Holding KEY1 while powering on / resetting also enters setup mode
+    pinMode(PIN_BUTTON_KEY1, INPUT_PULLUP);
+    delay(20);
+    if (digitalRead(PIN_BUTTON_KEY1) == LOW) {
+      Serial.println("KEY1 held at boot - WiFi setup requested");
+      setupRequested = true;
+    }
     break;
+  }
+
+  // KEY1: run the WiFi/location setup portal (restarts when done)
+  if (setupRequested) {
+    enterSetupMode(); // never returns
   }
 
 #if DEBUG_LEVEL >= 1
@@ -697,9 +763,14 @@ void setup() {
       powerOffDisplay();
     }
 
-    // Enable button wake for all low battery cases
+    // Enable button wake for all low battery cases (KEY3 and KEY1)
     pinMode(PIN_BUTTON, INPUT_PULLUP);
-    esp_sleep_enable_ext1_wakeup(1ULL << PIN_BUTTON, ESP_EXT1_WAKEUP_ALL_LOW);
+    pinMode(PIN_BUTTON_KEY1, INPUT_PULLUP);
+    rtc_gpio_pullup_en((gpio_num_t)PIN_BUTTON_KEY1);
+    rtc_gpio_pulldown_dis((gpio_num_t)PIN_BUTTON_KEY1);
+    esp_sleep_enable_ext1_wakeup((1ULL << PIN_BUTTON) |
+                                     (1ULL << PIN_BUTTON_KEY1),
+                                 BTN_WAKE_MODE);
 
     if (batteryVoltage <= CRIT_LOW_BATTERY_VOLTAGE) {
       Serial.println(TXT_CRIT_LOW_BATTERY_VOLTAGE);

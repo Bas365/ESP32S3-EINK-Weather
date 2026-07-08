@@ -51,13 +51,31 @@ cd "/Users/matt/Documents/PlatformIO/Projects/TRMNL Weather Station"
 pio run -t upload
 ```
 
-## First Boot Setup
+## WiFi & Location Setup (KEY1 button)
 
-1. After flashing, the device will start in WiFi setup mode
-2. Connect your phone/computer to the WiFi network: **TRMNL-Weather**
-3. Open http://192.168.4.1 in your browser
-4. Select your home WiFi network and enter the password
-5. The device will restart and begin displaying weather
+You can change WiFi credentials and weather location at any time without
+reflashing:
+
+1. Press **KEY1** on the driver board (or hold it while powering on). The
+   display shows setup instructions.
+2. On your phone, join the open WiFi network: **TRMNL-Setup**
+3. A setup page opens automatically (captive portal). If it doesn't,
+   browse to http://192.168.4.1
+4. Pick your WiFi network from the scanned list (signal strength shown;
+   "Other network..." for hidden SSIDs), enter the password, pick a saved
+   forecast location or enter a new one, then tap **Save & restart**
+5. The device restarts and connects with the new settings
+
+Notes:
+- Settings are stored in flash (NVS) and override the compiled-in
+  `secrets.h` defaults. "Clear all saved settings" reverts to those defaults.
+- Up to 6 forecast locations (city, lat/lon, station ID) are remembered,
+  so swapping between places is a two-tap job. Tap the X to remove one.
+- Graph history is only reset when the forecast location actually changes.
+- Leaving the password blank keeps the current password.
+- The portal times out after 5 minutes and resumes normal operation.
+- Buttons: KEY1 (GPIO2) = setup portal, KEY3 (GPIO5) = wake/refresh,
+  double-tap KEY3 = switch display mode.
 
 ## Button Functions
 

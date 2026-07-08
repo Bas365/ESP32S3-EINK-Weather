@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "secrets.h" // Contains all sensitive configuration
+#include <Preferences.h>
 
 // =============================================================================
 // TRMNL OG (Seeed "7.5-inch OG DIY Kit") PIN DEFINITIONS
@@ -49,6 +50,35 @@ const char *WIFI_SSID = SECRET_WIFI_SSID;
 const char *WIFI_PASSWORD = SECRET_WIFI_PASSWORD;
 const unsigned long WIFI_TIMEOUT = 15000; // 15 seconds
 
+// Static storage backing the NVS overrides. WIFI_SSID/WIFI_PASSWORD are
+// repointed here by loadRuntimeConfig() when an override exists.
+static String rtSsid;
+static String rtPass;
+
+/* Load runtime-configurable settings from NVS (written by the KEY1 setup
+ * portal). Falls back to the compiled-in secrets.h defaults when a key has
+ * never been saved. Must be called early in setup(), before startWiFi().
+ */
+void loadRuntimeConfig()
+{
+  Preferences p;
+  if (!p.begin(NVS_NAMESPACE, false))
+    return; // NVS unavailable - keep compiled defaults
+
+  rtSsid        = p.getString("cfgSsid", SECRET_WIFI_SSID);
+  rtPass        = p.getString("cfgPass", SECRET_WIFI_PASSWORD);
+  LAT           = p.getString("cfgLat", SECRET_LAT);
+  LON           = p.getString("cfgLon", SECRET_LON);
+  CITY_STRING   = p.getString("cfgCity", SECRET_CITY_STRING);
+  WU_STATION_ID = p.getString("cfgStation", SECRET_WU_STATION_ID);
+  p.end();
+
+  if (rtSsid.length() > 0) {
+    WIFI_SSID = rtSsid.c_str();
+    WIFI_PASSWORD = rtPass.c_str();
+  }
+}
+
 // =============================================================================
 // HTTP CLIENT
 // =============================================================================
@@ -60,15 +90,15 @@ const unsigned HTTP_CLIENT_TCP_TIMEOUT = 15000; // 15 seconds
 // Forecast: TWC Daily Forecast v3 (geocode-based, 5-day)
 // =============================================================================
 const String WU_APIKEY     = SECRET_WU_APIKEY;
-const String WU_STATION_ID = SECRET_WU_STATION_ID;
+String WU_STATION_ID       = SECRET_WU_STATION_ID; // NVS-overridable
 const String WU_LANGUAGE   = "en-GB";
 
 // =============================================================================
-// LOCATION
+// LOCATION (NVS-overridable via KEY1 setup portal)
 // =============================================================================
-const String LAT = SECRET_LAT;
-const String LON = SECRET_LON;
-const String CITY_STRING = SECRET_CITY_STRING;
+String LAT = SECRET_LAT;
+String LON = SECRET_LON;
+String CITY_STRING = SECRET_CITY_STRING;
 
 // =============================================================================
 // TIMEZONE AND TIME FORMATS 
