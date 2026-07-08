@@ -63,7 +63,9 @@ reflashing:
    browse to http://192.168.4.1
 4. Pick your WiFi network from the scanned list ("Other network..." for
    hidden SSIDs), enter the password, pick a saved forecast location or
-   enter a new one, then tap **Save & restart**
+   enter a new one, then tap **Save & restart**. Latitude/longitude can be
+   left blank - they are auto-detected from the station ID on the first
+   refresh and saved for future boots.
 5. The device restarts and connects with the new settings
 
 Notes:

@@ -34,9 +34,13 @@ bool printLocalTime(tm *timeInfo);
 #ifdef USE_HTTP
   int getWUonecall(WiFiClient &client, owm_resp_onecall_t &r);
   int getOWMairpollution(WiFiClient &client, owm_resp_air_pollution_t &r);
+  int getWUstationCoords(WiFiClient &client, owm_resp_onecall_t &scratch,
+                         String &lat, String &lon);
 #else
   int getWUonecall(WiFiClientSecure &client, owm_resp_onecall_t &r);
   int getOWMairpollution(WiFiClientSecure &client, owm_resp_air_pollution_t &r);
+  int getWUstationCoords(WiFiClientSecure &client, owm_resp_onecall_t &scratch,
+                         String &lat, String &lon);
 #endif
 
 

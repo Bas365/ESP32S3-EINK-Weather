@@ -908,6 +908,32 @@ void setup() {
     }
     Serial.println("[weather] WiFi reconnected");
   }
+
+  // If the setup portal saved a location with blank coordinates, resolve
+  // them now from the WU station ID and persist for future boots.
+  if (LAT.isEmpty() || LON.isEmpty()) {
+    Serial.println("Lat/lon not set - resolving from WU station " +
+                   WU_STATION_ID);
+    String latS, lonS;
+    int cStatus = getWUstationCoords(client, owm_onecall, latS, lonS);
+    feedWatchdog();
+    if (cStatus != HTTP_CODE_OK) {
+      killWiFi();
+      statusStr = "Station lookup failed";
+      tmpStr = WU_STATION_ID + ": " + String(cStatus, DEC) + " " +
+               getHttpResponsePhrase(cStatus);
+      initDisplay();
+      do {
+        drawError(wi_cloud_down_196x196, statusStr, tmpStr);
+      } while (display.nextPage());
+      powerOffDisplay();
+      beginDeepSleep(startTime, &timeInfo);
+    }
+    LAT = latS;
+    LON = lonS;
+    persistResolvedCoords(latS, lonS);
+  }
+
   int rxStatus = getWUonecall(client, owm_onecall);
   feedWatchdog();
   if (rxStatus != HTTP_CODE_OK) {

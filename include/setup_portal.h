@@ -10,6 +10,8 @@
 #ifndef SETUP_PORTAL_H
 #define SETUP_PORTAL_H
 
+#include <Arduino.h>
+
 // Name of the WiFi network the device creates while in setup mode
 #define SETUP_AP_SSID "Weather_EINK_Setup"
 
@@ -21,5 +23,11 @@
  *  - SETUP_PORTAL_TIMEOUT_MS elapses (returns false).
  */
 bool runSetupPortal();
+
+/* Persist lat/lon that were auto-resolved from the WU station ID (used by
+ * main.cpp when the portal saved a location with blank coordinates).
+ * Updates the active NVS config and the matching saved-location slot.
+ */
+void persistResolvedCoords(const String &lat, const String &lon);
 
 #endif // SETUP_PORTAL_H

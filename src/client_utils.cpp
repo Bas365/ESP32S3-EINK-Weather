@@ -356,6 +356,44 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
   return HTTP_CODE_OK;
 } // getWUonecall
 
+/* Resolve a WU station's coordinates from its ID via the PWS current
+ * observations endpoint (stationId-based, so no geocode is needed). Used
+ * when the setup portal saved a location with blank lat/lon ("auto-detect
+ * from station ID").
+ *
+ * `scratch` is a caller-provided response struct used as parse scratch
+ * space (it is too large for the stack; main.cpp passes its static one,
+ * which is safe because it gets fully repopulated by getWUonecall later).
+ *
+ * On HTTP_CODE_OK, lat/lon are set to the station's coordinates.
+ */
+#ifdef USE_HTTP
+  int getWUstationCoords(WiFiClient &client, owm_resp_onecall_t &scratch,
+                         String &lat, String &lon)
+#else
+  int getWUstationCoords(WiFiClientSecure &client, owm_resp_onecall_t &scratch,
+                         String &lat, String &lon)
+#endif
+{
+  String cUri = "/v2/pws/observations/current?stationId=" + WU_STATION_ID
+                + "&format=json&units=m&apiKey=" + WU_APIKEY;
+  String cSanitized = String("/v2/pws/observations/current?stationId=")
+                      + WU_STATION_ID + "&format=json&units=m&apiKey={API key}";
+
+  int status = wuGet(client, cSanitized, cUri,
+                     [](WiFiClient &s, owm_resp_onecall_t &o) {
+                       return deserializeWUCurrent(s, o);
+                     }, scratch);
+  if (status == HTTP_CODE_OK)
+  {
+    lat = String(scratch.lat, 6);
+    lon = String(scratch.lon, 6);
+    Serial.println("[setup] Station " + WU_STATION_ID + " coordinates: "
+                   + lat + "," + lon);
+  }
+  return status;
+} // getWUstationCoords
+
 /* getOWMairpollution: WU/TWC does not offer an equivalent API, so this
  * always returns an error. The caller (main.cpp) already handles
  * airPollutionSuccess = false gracefully.

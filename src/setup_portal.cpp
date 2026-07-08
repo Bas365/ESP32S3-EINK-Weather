@@ -122,6 +122,29 @@ static void upsertSavedLocation(const SavedLoc &nl) {
   storeSavedLocations(locs, n + 1);
 }
 
+/* Persist coordinates that were auto-resolved from the station ID at
+ * refresh time (see getWUstationCoords). Updates the active config and,
+ * if present, the matching saved-location slot so the portal shows them.
+ */
+void persistResolvedCoords(const String &lat, const String &lon) {
+  Preferences p;
+  if (p.begin(NVS_NAMESPACE, false)) {
+    p.putString("cfgLat", lat);
+    p.putString("cfgLon", lon);
+    p.end();
+  }
+  SavedLoc locs[MAX_SAVED_LOCATIONS];
+  int n = loadSavedLocations(locs);
+  for (int i = 0; i < n; ++i) {
+    if (locs[i].city == CITY_STRING && locs[i].station == WU_STATION_ID) {
+      locs[i].lat = lat;
+      locs[i].lon = lon;
+      storeSavedLocations(locs, n);
+      break;
+    }
+  }
+}
+
 /* Minimal HTML escaping for values echoed back into the page */
 static String htmlEscape(const String &in) {
   String out;
@@ -285,7 +308,9 @@ static String buildPage(const String &msg) {
   page += F("'><label>Longitude (negative for west)</label>"
             "<input type='text' name='lon' autocomplete='off' value='");
   page += (activeLoc < 0) ? htmlEscape(LON) : String("");
-  page += F("'><div class='hint'>Find coordinates at latlong.net</div>"
+  page += F("'><div class='hint'>Leave both blank to auto-detect the "
+            "coordinates from the station ID on the first refresh "
+            "(or find them at latlong.net)</div>"
             "<label>Weather Underground station ID</label>"
             "<input type='text' name='station' value='");
   page += (activeLoc < 0) ? htmlEscape(WU_STATION_ID) : String("");
@@ -359,7 +384,9 @@ static void handleSave() {
   }
 
   // --- Validation ---
+  // Blank lat+lon = auto-detect from the station ID on the next refresh
   String err;
+  bool autoCoords = sel.lat.isEmpty() && sel.lon.isEmpty();
   float latF = sel.lat.toFloat();
   float lonF = sel.lon.toFloat();
   if (ssid.isEmpty())
@@ -368,9 +395,12 @@ static void handleSave() {
     err = "City name cannot be empty.";
   else if (sel.station.isEmpty())
     err = "Station ID cannot be empty.";
-  else if (latF < -90.0f || latF > 90.0f)
+  else if (!autoCoords && (sel.lat.isEmpty() || sel.lon.isEmpty()))
+    err = "Enter both latitude and longitude, or leave both blank "
+          "to auto-detect them from the station ID.";
+  else if (!autoCoords && (latF < -90.0f || latF > 90.0f))
     err = "Latitude must be between -90 and 90.";
-  else if (lonF < -180.0f || lonF > 180.0f)
+  else if (!autoCoords && (lonF < -180.0f || lonF > 180.0f))
     err = "Longitude must be between -180 and 180.";
   if (!err.isEmpty()) {
     server.send(400, "text/html", buildPage("&#9888; " + err));
