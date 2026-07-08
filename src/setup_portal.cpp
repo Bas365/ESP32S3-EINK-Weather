@@ -223,9 +223,10 @@ static String buildPage(const String &msg) {
     "h1{font-size:1.3em}h2{font-size:1em;color:#8bc;margin:24px 0 6px}"
     ".card{max-width:420px;margin:0 auto}"
     "label{display:block;margin:10px 0 2px;font-size:.9em;color:#aaa}"
-    "input[type=text],input[type=password]{width:100%;box-sizing:border-box;"
-      "padding:10px;border-radius:6px;border:1px solid #444;background:#222;"
-      "color:#eee;font-size:1em}"
+    "input[type=text],input[type=password],input[type=number]{width:100%;"
+      "box-sizing:border-box;padding:10px;border-radius:6px;"
+      "border:1px solid #444;background:#222;color:#eee;font-size:1em}"
+    "input.caps{text-transform:uppercase}"
     ".opt{display:flex;align-items:center;background:#1c1c1c;margin:4px 0;"
       "padding:10px;border:1px solid #333;border-radius:6px}"
     ".opt label{display:flex;flex:1;align-items:center;margin:0;color:#eee;"
@@ -300,19 +301,24 @@ static String buildPage(const String &msg) {
             "<label>City name (shown on display)</label>"
             "<input type='text' name='city' value='");
   page += (activeLoc < 0) ? htmlEscape(CITY_STRING) : String("");
-  // NOTE: no inputmode='decimal' on lat/lon - the iPhone decimal keypad has
-  // no minus key, and southern/western coordinates need negatives.
+  // NOTE: lat/lon use type='number' step='any' (NOT inputmode='decimal'):
+  // on iPhone the decimal keypad has no minus key, while type='number'
+  // brings up the numbers-and-punctuation layout with both '.' and '-'.
   page += F("'><label>Latitude (negative for south)</label>"
-            "<input type='text' name='lat' autocomplete='off' value='");
+            "<input type='number' step='any' min='-90' max='90' "
+            "name='lat' autocomplete='off' value='");
   page += (activeLoc < 0) ? htmlEscape(LAT) : String("");
   page += F("'><label>Longitude (negative for west)</label>"
-            "<input type='text' name='lon' autocomplete='off' value='");
+            "<input type='number' step='any' min='-180' max='180' "
+            "name='lon' autocomplete='off' value='");
   page += (activeLoc < 0) ? htmlEscape(LON) : String("");
   page += F("'><div class='hint'>Leave both blank to auto-detect the "
             "coordinates from the station ID on the first refresh "
             "(or find them at latlong.net)</div>"
             "<label>Weather Underground station ID</label>"
-            "<input type='text' name='station' value='");
+            "<input type='text' name='station' class='caps' "
+            "autocapitalize='characters' autocorrect='off' "
+            "spellcheck='false' autocomplete='off' value='");
   page += (activeLoc < 0) ? htmlEscape(WU_STATION_ID) : String("");
   page += F("'><div class='hint'>Find a nearby station at "
             "wunderground.com/wundermap</div></div>"
