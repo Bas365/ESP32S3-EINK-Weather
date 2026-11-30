@@ -26,6 +26,8 @@
 #define SECRET_LAT           "51.5074"    // e.g., London
 #define SECRET_LON           "-0.1278"
 #define SECRET_CITY_STRING   "London"
+// 13.3" build only (optional): weather station ID shown beside the city
+#define SECRET_STATION_ID    ""
 
 // =============================================================================
 // HOME ASSISTANT (optional - for indoor temperature/humidity)

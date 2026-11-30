@@ -1,3 +1,34 @@
+# 13.3" colour forecast display (branch `13inch`)
+
+This branch adds a second firmware for the **Seeed XIAO ePaper DIY Kit EE02** with the
+13.3" Spectra 6 panel (1600x1200, black/white/red/yellow/blue/green). It draws a 10-day
+hourly forecast in the style of Weather Underground's 10-day tab:
+
+![Layout A](docs/13inch-layout-a.png)
+
+- Sources: `src/ee02/` (the 7.5" firmware in `src/` is untouched and still builds as `trmnl_og`).
+- Forecast: [Open-Meteo](https://open-meteo.com/) (free, no API key), 10 days hourly.
+- Panel driver: Seeed's [Seeed_GFX](https://github.com/Seeed-Studio/Seeed_GFX) library, set up for the EE02 board by
+  `BOARD_SCREEN_COMBO=510` and `USE_XIAO_EPAPER_DISPLAY_BOARD_EE02`.
+- Uses the same `include/secrets.h` (Wi-Fi, `SECRET_LAT`, `SECRET_LON`, `SECRET_CITY_STRING`). Optionally add
+  `#define SECRET_STATION_ID "ICHRIS123"` to show a station ID beside the city.
+
+## Build and flash
+
+```bash
+pio run -e ee02_13in -t upload      # ee02_13in is the default env on this branch
+pio device monitor -b 115200        # see what it is doing
+```
+
+## Stay awake on USB (no battery)
+
+`STAY_AWAKE` in `src/ee02/config13.h` is **1 by default**: the board never deep sleeps, redraws every
+`REFRESH_MINUTES` (30), and USB stays connected, so you can re-flash without pressing BOOT.
+When it runs on a battery, set it to 0 (or uncomment `-D STAY_AWAKE=0` in `platformio.ini`).
+If the picture is upside down for how it is mounted, set `ROTATE_180` to 1.
+
+---
+
 # TRMNL Weather Station
 
 A beautiful weather display for the TRMNL OG e-paper device, inspired by [lmarzen's esp32-weather-epd](https://github.com/lmarzen/esp32-weather-epd).
