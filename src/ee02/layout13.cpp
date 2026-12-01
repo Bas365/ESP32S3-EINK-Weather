@@ -64,11 +64,12 @@ static const char *compass(float deg) {
 // ------------------------------------------------------------------ chart --
 struct Chart {
   Canvas6 *c;
-  int x0, y0, x1, y1;
+  int x0, y0, x1, y1;  // box
   float lo, hi;
+  int top = 28;        // the scale's max sits on the line under the title row
   float X(float h) const { return x0 + h * (x1 - x0) / (float)FC_HOURS; }
-  float Y(float v) const { return y1 - (v - lo) * (y1 - y0) / (hi - lo); }
-  float Y(float v, float l, float u) const { return y1 - (v - l) * (y1 - y0) / (u - l); }
+  float Y(float v) const { return Y(v, lo, hi); }
+  float Y(float v, float l, float u) const { return y1 - (v - l) * (y1 - (y0 + top)) / (u - l); }
 };
 
 typedef float FcHour::*Field;
@@ -91,7 +92,7 @@ static void series(const Chart &ch, const Forecast &fc, Field f, uint16_t col, i
 
 // sparse blue dots between sunset and sunrise: reads as a light night tint
 static void night(const Chart &ch, const Forecast &fc) {
-  const int step = 6;
+  const int step = 5;  // night dot spacing (px)
   for (int d = -1; d < FC_DAYS; ++d) {
     float a, b;
     if (d < 0) {
@@ -266,7 +267,8 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   const int hy0 = BODY_Y + 4, hy1 = BODY_Y + 196;
   for (int d = 0; d < FC_DAYS; ++d) {
     const FcDay &dy = fc.d[d];
-    int x = (int)(PX0 + d * DW), cx = (int)(x + DW / 2);
+    const float HW = (X1 - X0) / (float)FC_DAYS;  // header uses the full width
+    int x = (int)(X0 + d * HW), cx = (int)(x + HW / 2);
     if (d) c.vline(x, hy0 + 8, hy1 - 6, C_BLACK);
     tm t = localTm(dy.t + 12 * 3600);  // midday avoids DST edge cases
     bool weekend = t.tm_wday == 0 || t.tm_wday == 6;
@@ -282,7 +284,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
     if (dy.mm >= 0.5f) p += "  " + String((int)lroundf(dy.mm)) + "mm";
     c.text(cx, hy0 + 166, p, F9, C_BLUE, A_CENTER);
     String w = String(compass(dy.dir)) + " " + String((int)lroundf(dy.spd));
-    c.text(cx, hy0 + 188, w, F9, dy.gust > 50 ? C_RED : C_BLACK, A_CENTER);
+    c.text(cx, hy0 + 188, w, F9, dy.spd > 30 ? C_RED : C_BLACK, A_CENTER);
   }
   c.hline(X0, X1, hy1, C_BLACK, 2);
 
@@ -311,9 +313,9 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
     minmax(fc, &FcHour::feels, a, b); mn = min(mn, a); mx = max(mx, b);
     minmax(fc, &FcHour::Td, a, b); mn = min(mn, a); mx = max(mx, b);
     temp.lo = floorf(mn / 5.0f) * 5.0f;
-    temp.hi = ceilf((mx + 3.0f) / 5.0f) * 5.0f;  // headroom so the title row stays clear
+    temp.hi = ceilf(mx / 5.0f) * 5.0f;
     if (temp.hi - temp.lo < 15) temp.hi = temp.lo + 15;
-    hgrid(temp, temp.lo + 5, temp.hi - 5, 5);
+    hgrid(temp, temp.lo + 5, temp.hi, 5);
     float st = (temp.hi - temp.lo) > 30 ? 10 : 5;
     ylabels(temp, temp.lo, temp.hi, st, "\xB0", false, C_RED);
     series(temp, fc, &FcHour::Td, C_GREEN, 2);
@@ -327,7 +329,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
     minmax(fc, &FcHour::mm, a, mx);
     rain.hi = max(3.0f, ceilf(mx));
     float st = rain.hi > 6 ? 2 : 1;
-    hgrid(rain, st, rain.hi - st, st);  // gridline at every labelled mm
+    hgrid(rain, st, rain.hi, st);  // gridline at every labelled mm
     ylabels(rain, 0, rain.hi, st, "", false, C_BLUE);
     ylabels(rain, 0, 100, 50, "%", true, C_BLUE, 0, 100);
     for (int h = 0; h < FC_HOURS; ++h) {
@@ -338,41 +340,33 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
         c.fillRect(xa, ya, max(1, xb - xa), rain.y1 - ya, C_BLUE);
       }
     }
-    series(rain, fc, &FcHour::pop, C_BLUE, 2, false, 0, 110);
+    series(rain, fc, &FcHour::pop, C_BLUE, 2, false, 0, 100);
   }
 
-  // ---- wind ----
+  // ---- wind (speed only) ----
   {
     float a, mx;
-    minmax(fc, &FcHour::gust, a, mx);
-    const int band = 58;  // direction arrows live above the plot
-    Chart w2{&c, wind.x0, wind.y0 + band, wind.x1, wind.y1, 0, max(60.0f, ceilf(mx / 20.0f) * 20.0f)};
-    ylabels(w2, 0, w2.hi - 20, 20, "", false, C_BLACK);
-    hgrid(w2, 20, w2.hi - 20, 20);
-    for (int h = 0; h < FC_HOURS; ++h)
-      if (fc.h[h].gust > 50) {
-        int xa = (int)w2.X(h), xb = (int)w2.X(h + 1);
-        int ya = (int)w2.Y(fc.h[h].gust);
-        c.fillRect(xa, ya, max(1, xb - xa), w2.y1 - ya, C_YELLOW);
-      }
-    for (int h = 0; h < FC_HOURS; ++h)
-      c.fillRect((int)w2.X(h + 0.5f), (int)w2.Y(fc.h[h].gust), 2, 2, C_BLACK);
+    minmax(fc, &FcHour::spd, a, mx);
+    const int band = 58;  // title + direction arrows live above the plot
+    float step = mx > 60 ? 20 : 10;
+    Chart w2{&c, wind.x0, wind.y0, wind.x1, wind.y1, 0, max(40.0f, ceilf(mx / step) * step), band};
+    ylabels(w2, 0, w2.hi, step, "", false, C_BLACK);
+    hgrid(w2, step, w2.hi, step);
     series(w2, fc, &FcHour::spd, C_BLACK, 3);
     for (int h = 3; h < FC_HOURS; h += 6)
-      c.windArrow(wind.X(h), wind.y0 + 44, fc.h[h].dir, 22, fc.h[h].spd > 30 ? C_RED : C_BLACK, 2);
+      c.windArrow(wind.X(h), wind.y0 + 42, fc.h[h].dir, 22, fc.h[h].spd > 30 ? C_RED : C_BLACK, 2);
   }
 
-  // ---- humidity + pressure ----
-  float plo, phi;
+  // ---- pressure (left) + humidity (right), sharing the same 5 gridlines ----
   {
     float mn, mx;
     minmax(fc, &FcHour::pr, mn, mx);
-    plo = floorf((mn - 5) / 5.0f) * 5.0f;
-    phi = ceilf((mx + 5) / 5.0f) * 5.0f;
-    hgrid(hum, 25, 75, 25);
-    ylabels(hum, 0, 100, 50, "%", false, C_GREEN);
-    float st = (phi - plo) > 30 ? 10 : 5;
-    ylabels(hum, plo + st, phi - st, st, "", true, C_BLACK, plo, phi);
+    float plo = floorf((mn - 2) / 5.0f) * 5.0f;
+    float pstep = max(5.0f, ceilf((mx + 2 - plo) / 4.0f / 5.0f) * 5.0f);  // 4 intervals, 5 hPa multiples
+    float phi = plo + 4 * pstep;
+    hgrid(hum, 25, 100, 25);
+    ylabels(hum, plo, phi, pstep, "", false, C_BLACK, plo, phi);
+    ylabels(hum, 0, 100, 25, "%", true, C_GREEN);
     series(hum, fc, &FcHour::rh, C_GREEN, 3);
     series(hum, fc, &FcHour::pr, C_BLACK, 3, false, plo, phi);
   }
@@ -382,10 +376,10 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   label(temp, "TEMPERATURE \xB0" "C", lt, 3);
   const LegItem lr[] = {{"mm", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_LINE}};
   label(rain, "RAIN", lr, 2);
-  const LegItem lw[] = {{"Speed", C_BLACK, L_LINE}, {"Gust", C_BLACK, L_DOT}, {"Gust > 50", C_YELLOW, L_BAR}};
-  label(wind, "WIND km/h", lw, 3);
-  const LegItem lh[] = {{"Humidity %", C_GREEN, L_LINE}, {"Pressure hPa", C_BLACK, L_LINE}};
-  label(hum, "HUMIDITY & PRESSURE", lh, 2);
+  const LegItem lw[] = {{"Speed", C_BLACK, L_LINE}, {"Arrow red: 30+", C_RED, L_LINE}};
+  label(wind, "WIND km/h", lw, 2);
+  const LegItem lh[] = {{"Pressure hPa", C_BLACK, L_LINE}, {"Humidity %", C_GREEN, L_LINE}};
+  label(hum, "PRESSURE & HUMIDITY", lh, 2);
 
   // ---- time axis ----
   const int ay = y - gap + 6;
