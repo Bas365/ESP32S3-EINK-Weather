@@ -66,11 +66,13 @@ struct Chart {
   Canvas6 *c;
   int x0, y0, x1, y1;  // box
   float lo, hi;
-  int top = 28;        // the scale's max sits on the line under the title row
+  int top;             // px under the box top where the scale max sits (title row)
   float X(float h) const { return x0 + h * (x1 - x0) / (float)FC_HOURS; }
   float Y(float v) const { return Y(v, lo, hi); }
   float Y(float v, float l, float u) const { return y1 - (v - l) * (y1 - (y0 + top)) / (u - l); }
 };
+
+static const int TITLE_H = 28;  // scale max sits on the line under the title row
 
 typedef float FcHour::*Field;
 
@@ -291,13 +293,13 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   // ---- panel positions ----
   const int gap = 12;
   int y = hy1 + 14;
-  Chart temp{&c, PX0, y, PX1, y + 268, 0, 30};
+  Chart temp{&c, PX0, y, PX1, y + 268, 0, 30, TITLE_H};
   y += 268 + gap;
-  Chart rain{&c, PX0, y, PX1, y + 170, 0, 3};
+  Chart rain{&c, PX0, y, PX1, y + 170, 0, 3, TITLE_H};
   y += 170 + gap;
-  Chart wind{&c, PX0, y, PX1, y + 210, 0, 80};
+  Chart wind{&c, PX0, y, PX1, y + 210, 0, 80, TITLE_H};
   y += 210 + gap;
-  Chart hum{&c, PX0, y, PX1, y + 172, 0, 100};
+  Chart hum{&c, PX0, y, PX1, y + 172, 0, 100, TITLE_H};
   y += 172 + gap;
 
   Chart *all[] = {&temp, &rain, &wind, &hum};
