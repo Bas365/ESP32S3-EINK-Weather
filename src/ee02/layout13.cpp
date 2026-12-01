@@ -48,7 +48,6 @@ static const float DW = (PX1 - PX0) / 10.0f;
 static const GFXfont *F8 = &Montserrat_Regular_8pt8b;
 static const GFXfont *F9 = &Montserrat_Regular_9pt8b;
 static const GFXfont *F10 = &Montserrat_Regular_10pt8b;
-static const GFXfont *F11 = &Montserrat_Regular_11pt8b;
 static const GFXfont *F12 = &Montserrat_Regular_12pt8b;
 static const GFXfont *F16 = &Montserrat_Regular_16pt8b;
 static const GFXfont *F18 = &Montserrat_Regular_18pt8b;
@@ -217,10 +216,11 @@ static const uint8_t *wifiIcon(int rssi) {
 // city (accent) left, date centred, "Updated hh:mm" + wifi + battery right.
 static void statusBar(Canvas6 &c, const StatusInfo &st) {
   const int base = MY + 34;
-  c.text(X0 + 6, base, st.city, F18, C_RED);
+  c.text(X0 + 6, base, st.city, F18, C_BLACK);
   if (st.station.length()) {
-    int x = X0 + 6 + c.textWidth(st.city, F18) + 14;
-    c.text(x, base, st.station, F11, C_BLACK);
+    // station ID smaller, right of the city (as on the 7.5" underground build)
+    int x = X0 + 6 + c.textWidth(st.city, F18) + 18;
+    c.text(x, base, st.station, F12, C_BLACK);
   }
   c.text(800, base, st.date, F16, C_BLACK, A_CENTER);
 
@@ -267,7 +267,6 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   for (int d = 0; d < FC_DAYS; ++d) {
     const FcDay &dy = fc.d[d];
     int x = (int)(PX0 + d * DW), cx = (int)(x + DW / 2);
-    if (d == 0) c.fillRect(x + 2, hy0, (int)DW - 3, 6, C_YELLOW);
     if (d) c.vline(x, hy0 + 8, hy1 - 6, C_BLACK);
     tm t = localTm(dy.t + 12 * 3600);  // midday avoids DST edge cases
     bool weekend = t.tm_wday == 0 || t.tm_wday == 6;
@@ -312,7 +311,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
     minmax(fc, &FcHour::feels, a, b); mn = min(mn, a); mx = max(mx, b);
     minmax(fc, &FcHour::Td, a, b); mn = min(mn, a); mx = max(mx, b);
     temp.lo = floorf(mn / 5.0f) * 5.0f;
-    temp.hi = ceilf((mx + 3.0f) / 5.0f) * 5.0f;  // headroom for the high labels
+    temp.hi = ceilf((mx + 3.0f) / 5.0f) * 5.0f;  // headroom so the title row stays clear
     if (temp.hi - temp.lo < 15) temp.hi = temp.lo + 15;
     hgrid(temp, temp.lo + 5, temp.hi - 5, 5);
     float st = (temp.hi - temp.lo) > 30 ? 10 : 5;
@@ -320,13 +319,6 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
     series(temp, fc, &FcHour::Td, C_GREEN, 2);
     series(temp, fc, &FcHour::feels, C_RED, 2, true);
     series(temp, fc, &FcHour::T, C_RED, 4);
-    for (int d = 0; d < FC_DAYS; ++d) {  // label each day's daytime high
-      int best = d * 24 + 9;
-      for (int h = d * 24 + 9; h < d * 24 + 22; ++h)
-        if (fc.h[h].T > fc.h[best].T) best = h;
-      c.text((int)temp.X(best + 0.5f), (int)temp.Y(fc.h[best].T) - 10,
-             String((int)lroundf(fc.h[best].T)), F10, C_RED, A_CENTER);
-    }
   }
 
   // ---- rain ----
@@ -335,6 +327,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
     minmax(fc, &FcHour::mm, a, mx);
     rain.hi = max(3.0f, ceilf(mx));
     float st = rain.hi > 6 ? 2 : 1;
+    hgrid(rain, st, rain.hi - st, st);  // gridline at every labelled mm
     ylabels(rain, 0, rain.hi, st, "", false, C_BLUE);
     ylabels(rain, 0, 100, 50, "%", true, C_BLUE, 0, 100);
     for (int h = 0; h < FC_HOURS; ++h) {
@@ -387,7 +380,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   // ---- titles + legends last, so lines never cross them ----
   const LegItem lt[] = {{"Temp", C_RED, L_LINE}, {"Feels like", C_RED, L_DASH}, {"Dew point", C_GREEN, L_LINE}};
   label(temp, "TEMPERATURE \xB0" "C", lt, 3);
-  const LegItem lr[] = {{"mm / hr", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_LINE}};
+  const LegItem lr[] = {{"mm", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_LINE}};
   label(rain, "RAIN", lr, 2);
   const LegItem lw[] = {{"Speed", C_BLACK, L_LINE}, {"Gust", C_BLACK, L_DOT}, {"Gust > 50", C_YELLOW, L_BAR}};
   label(wind, "WIND km/h", lw, 3);

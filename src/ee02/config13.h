@@ -38,8 +38,14 @@
 // -----------------------------------------------------------------------------
 // LOCATION / TIME
 // -----------------------------------------------------------------------------
+// Station ID shown beside the city. Uses SECRET_WU_STATION_ID (as on the
+// 7.5" underground build) if secrets.h has it, else SECRET_STATION_ID.
 #ifndef SECRET_STATION_ID
+#ifdef SECRET_WU_STATION_ID
+#define SECRET_STATION_ID SECRET_WU_STATION_ID
+#else
 #define SECRET_STATION_ID ""
+#endif
 #endif
 #define TIMEZONE_POSIX "NZST-12NZDT,M9.5.0,M4.1.0/3"
 #define NTP_SERVER_1 "pool.ntp.org"
