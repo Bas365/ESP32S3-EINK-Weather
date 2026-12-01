@@ -133,8 +133,12 @@ static void hgrid(const Chart &ch, float from, float to, float step) {
 // Axis value text: number (+ attached suffix such as the degree or % sign)
 // in 9pt, then an optional unit word (mm, km/h, hPa) in 8pt.
 static String numStr(float v, int decimals, const char *suffix) {
-  String s = decimals > 0 ? String(v, (unsigned char)decimals) : String((int)lroundf(v));
-  return s + suffix;
+  char buf[16];
+  if (decimals > 0)
+    snprintf(buf, sizeof(buf), "%.*f%s", decimals, (double)v, suffix);
+  else
+    snprintf(buf, sizeof(buf), "%ld%s", lroundf(v), suffix);
+  return String(buf);
 }
 
 static int axisLabelWidth(Canvas6 &c, float v, int decimals, const char *suffix, const char *unit) {
