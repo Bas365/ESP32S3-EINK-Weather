@@ -405,7 +405,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
 
   // ---- titles + legends last, so lines never cross them ----
   const LegItem lt[] = {{"Temp", C_RED, L_LINE}, {"Feels like", C_RED, L_DASH}, {"Dew point", C_GREEN, L_LINE}};
-  label(temp, "TEMPERATURE", lt, 3);
+  label(temp, "TEMPERATURE \xB0" "C", lt, 3);
   const LegItem lr[] = {{"mm/h", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_LINE}};
   label(rain, "RAIN mm", lr, 2);
   const LegItem lwd[] = {{"Speed", C_BLACK, L_LINE}};
