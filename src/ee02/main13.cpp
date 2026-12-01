@@ -20,6 +20,9 @@
 static Canvas6 canvas;
 static Forecast fc;
 static uint32_t lastRun = 0;
+static uint32_t nextGapMs = (uint32_t)REFRESH_MINUTES * 60UL * 1000UL;
+static bool haveGoodForecast = false;  // a forecast is already on the panel
+#define RETRY_MINUTES 5
 
 static const char *DOW_LONG[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 static const char *MONTHS[] = {"January", "February", "March", "April", "May", "June", "July",
@@ -90,14 +93,37 @@ static void runCycle() {
     st.updated = "--:--";
   }
 
+  if ((st.rssi == 0 || !haveTime) && haveGoodForecast) {
+    Serial.printf("[cycle] no Wi-Fi/time, keeping previous screen, retry in %d min\n", RETRY_MINUTES);
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    nextGapMs = RETRY_MINUTES * 60UL * 1000UL;
+    return;
+  }
   if (st.rssi == 0) {
     drawMessage(canvas, st, "Wi-Fi not connected", String("Check the network \"") + SECRET_WIFI_SSID + "\"");
   } else if (!haveTime) {
     drawMessage(canvas, st, "Could not get the time", "NTP server did not answer");
   } else {
-    int code = fetchForecast(fc, SECRET_LAT, SECRET_LON);
+    // Open-Meteo occasionally times out or drops the connection: try a few times
+    int code = 0;
+    for (int attempt = 1; attempt <= 3; ++attempt) {
+      code = fetchForecast(fc, SECRET_LAT, SECRET_LON);
+      if (code == 200) break;
+      Serial.printf("[forecast] attempt %d failed (%d)\n", attempt, code);
+      delay(5000);
+    }
     if (code == 200) {
       drawLayoutA(canvas, fc, st, mktime(&now));
+      haveGoodForecast = true;
+    } else if (haveGoodForecast) {
+      // Keep the last good forecast on screen (its "Updated" time stays
+      // honest) and try again soon instead of showing an error page.
+      Serial.printf("[forecast] keeping previous screen, retry in %d min\n", RETRY_MINUTES);
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_OFF);
+      nextGapMs = RETRY_MINUTES * 60UL * 1000UL;
+      return;
     } else {
       drawMessage(canvas, st, "Forecast unavailable", String("Open-Meteo error ") + code);
     }
@@ -106,6 +132,8 @@ static void runCycle() {
   WiFi.mode(WIFI_OFF);
 
   panelShow(canvas);
+  nextGapMs = (uint32_t)REFRESH_MINUTES * 60UL * 1000UL;
+  if (!haveGoodForecast) nextGapMs = RETRY_MINUTES * 60UL * 1000UL;  // error page: retry soon
 }
 
 static void goToSleep() {
@@ -141,7 +169,7 @@ void setup() {
 void loop() {
 #if STAY_AWAKE
   // Board stays awake (USB stays up for flashing). Redraw on schedule.
-  if (millis() - lastRun >= (uint32_t)REFRESH_MINUTES * 60UL * 1000UL) runCycle();
+  if (millis() - lastRun >= nextGapMs) runCycle();
   delay(1000);
 #endif
 }
