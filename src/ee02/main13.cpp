@@ -5,6 +5,9 @@
  *
  * STAY_AWAKE (config13.h) = 1 keeps the board awake between refreshes so it
  * can be reflashed over USB without pressing BOOT.
+ *
+ * Any user button (PIN13_KEYS) starts the setup portal: press it any time while
+ * awake, hold it while resetting, or press it to wake from deep sleep.
  */
 #include <Arduino.h>
 #include <WiFi.h>
@@ -16,6 +19,8 @@
 #include "forecast13.h"
 #include "layout13.h"
 #include "panel13.h"
+#include "portal13.h"
+#include "settings13.h"
 
 static Canvas6 canvas;
 static Forecast fc;
@@ -45,12 +50,12 @@ static int readBatteryPercent() {
 }
 
 static int connectWiFi() {
-  if (strlen(SECRET_WIFI_SSID) == 0) {
-    Serial.println("[wifi] SECRET_WIFI_SSID is empty in include/secrets.h");
+  if (cfg.ssid.isEmpty()) {
+    Serial.println("[wifi] no network set: press a button for setup");
     return 0;
   }
   WiFi.mode(WIFI_STA);
-  WiFi.begin(SECRET_WIFI_SSID, SECRET_WIFI_PASSWORD);
+  WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_TIMEOUT_MS) delay(100);
   if (WiFi.status() != WL_CONNECTED) {
@@ -74,8 +79,8 @@ static bool syncTime(tm &now) {
 static void runCycle() {
   lastRun = millis();
   StatusInfo st;
-  st.city = SECRET_CITY_STRING;
-  st.station = SECRET_STATION_ID;
+  st.city = cfg.city;
+  st.station = cfg.station;
   st.batteryPct = readBatteryPercent();
   st.rssi = connectWiFi();
 
@@ -101,14 +106,24 @@ static void runCycle() {
     return;
   }
   if (st.rssi == 0) {
-    drawMessage(canvas, st, "Wi-Fi not connected", String("Check the network \"") + SECRET_WIFI_SSID + "\"");
+    drawMessage(canvas, st, "Wi-Fi not connected", cfg.ssid.isEmpty() ? String("Press a side button to set up Wi-Fi")
+                                                   : String("Network \"") + cfg.ssid + "\". Press a side button to change it");
   } else if (!haveTime) {
     drawMessage(canvas, st, "Could not get the time", "NTP server did not answer");
   } else {
-    // Open-Meteo occasionally times out or drops the connection: try a few times
+    // Lat/lon left blank in setup: look them up from the station once
+    if ((cfg.lat.isEmpty() || cfg.lon.isEmpty()) && !cfg.station.isEmpty() && !cfg.wuKey.isEmpty()) {
+      String la, lo;
+      if (fetchStationCoords(cfg.station, cfg.wuKey, la, lo) == 200) {
+        saveResolvedCoords(la, lo);
+        portalRememberCoords(la, lo);
+      }
+    }
     int code = 0;
-    for (int attempt = 1; attempt <= 3; ++attempt) {
-      code = fetchForecast(fc, SECRET_LAT, SECRET_LON);
+    if (cfg.lat.isEmpty() || cfg.lon.isEmpty()) code = -3;  // no location yet
+    // Open-Meteo occasionally times out or drops the connection: try a few times
+    for (int attempt = 1; code != -3 && attempt <= 3; ++attempt) {
+      code = fetchForecast(fc, cfg.lat.c_str(), cfg.lon.c_str());
       if (code == 200) break;
       Serial.printf("[forecast] attempt %d failed (%d)\n", attempt, code);
       delay(5000);
@@ -125,7 +140,10 @@ static void runCycle() {
       nextGapMs = RETRY_MINUTES * 60UL * 1000UL;
       return;
     } else {
-      drawMessage(canvas, st, "Forecast unavailable", String("Open-Meteo error ") + code);
+      if (code == -3)
+        drawMessage(canvas, st, "Location not set", "Press a side button and enter a location or station");
+      else
+        drawMessage(canvas, st, "Forecast unavailable", String("Open-Meteo error ") + code);
     }
   }
   WiFi.disconnect(true);
@@ -134,6 +152,31 @@ static void runCycle() {
   panelShow(canvas);
   nextGapMs = (uint32_t)REFRESH_MINUTES * 60UL * 1000UL;
   if (!haveGoodForecast) nextGapMs = RETRY_MINUTES * 60UL * 1000UL;  // error page: retry soon
+}
+
+static const uint8_t KEYS[] = PIN13_KEYS;
+
+static bool keyHeld() {
+  for (uint8_t k : KEYS) {
+    pinMode(k, INPUT_PULLUP);
+    if (digitalRead(k) == LOW) return true;
+  }
+  return false;
+}
+
+static void enterSetupMode() {
+  Serial.println("[setup] button - entering setup mode");
+  StatusInfo st;
+  st.city = cfg.city;
+  st.station = cfg.station;
+  st.batteryPct = readBatteryPercent();
+  st.rssi = 0;
+  st.date = "";
+  st.updated = "--:--";
+  drawSetupScreen(canvas, st, SETUP_AP_SSID, SETUP_PORTAL_TIMEOUT_MS / 60000UL);
+  panelShow(canvas);
+  runSetupPortal();  // restarts the board itself on save
+  ESP.restart();     // timed out: restart to resume normal refreshes
 }
 
 static void goToSleep() {
@@ -150,6 +193,9 @@ static void goToSleep() {
   panelSleep();
   Serial.flush();
   esp_sleep_enable_timer_wakeup(secs * 1000000ULL);
+  uint64_t mask = 0;
+  for (uint8_t k : KEYS) mask |= 1ULL << k;
+  esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   esp_deep_sleep_start();
 }
 
@@ -160,6 +206,9 @@ void setup() {
   if (!canvas.begin()) {
     Serial.println("[canvas] could not allocate 960 KB frame buffer - is PSRAM enabled?");
   }
+  loadSettings();
+  bool keyWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
+  if (keyWake || keyHeld() || cfg.ssid.isEmpty()) enterSetupMode();  // never returns
   runCycle();
 #if !STAY_AWAKE
   goToSleep();
@@ -169,7 +218,11 @@ void setup() {
 void loop() {
 #if STAY_AWAKE
   // Board stays awake (USB stays up for flashing). Redraw on schedule.
+  if (keyHeld()) {
+    delay(50);  // debounce
+    if (keyHeld()) enterSetupMode();
+  }
   if (millis() - lastRun >= nextGapMs) runCycle();
-  delay(1000);
+  delay(50);
 #endif
 }

@@ -383,7 +383,7 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
       c.fillRect(xa, ya, max(1, xb - xa), rain.y1 - ya, C_BLUE);
     }
   }
-  series(rain, fc, &FcHour::pop, C_BLUE, 2, false, 0, 100);
+  series(rain, fc, &FcHour::pop, C_BLUE, 2, true, 0, 100);
 
   // ---- wind (speed only) ----
   {
@@ -400,17 +400,17 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   hgrid(hum, 25, 100, 25);
   ylabels(hum, plo, phi, pstep, "", false, C_BLACK, plo, phi);
   ylabels(hum, 0, 100, 25, "", true, C_GREEN);
-  series(hum, fc, &FcHour::rh, C_GREEN, 3);
+  series(hum, fc, &FcHour::rh, C_GREEN, 3, true);
   series(hum, fc, &FcHour::pr, C_BLACK, 3, false, plo, phi);
 
   // ---- titles + legends last, so lines never cross them ----
   const LegItem lt[] = {{"Temp", C_RED, L_LINE}, {"Feels like", C_RED, L_DASH}, {"Dew point", C_GREEN, L_LINE}};
   label(temp, "TEMPERATURE \xB0" "C", lt, 3);
-  const LegItem lr[] = {{"mm/h", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_LINE}};
+  const LegItem lr[] = {{"mm/h", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_DASH}};
   label(rain, "RAIN mm", lr, 2);
   const LegItem lwd[] = {{"Speed", C_BLACK, L_LINE}};
   label(wind, "WIND km/h", lwd, 1);
-  const LegItem lh[] = {{"Pressure", C_BLACK, L_LINE}, {"Humidity %", C_GREEN, L_LINE}};
+  const LegItem lh[] = {{"Pressure", C_BLACK, L_LINE}, {"Humidity %", C_GREEN, L_DASH}};
   label(hum, "PRESSURE hPa & HUMIDITY", lh, 2);
 
   // ---- time axis: hour numbers only ----
@@ -433,4 +433,21 @@ void drawMessage(Canvas6 &c, const StatusInfo &st, const String &l1, const Strin
   c.icon(800 - 80, 380, wi_cloud_down_160x160, 160, 160, C_RED);
   c.text(800, 620, l1, F22, C_BLACK, A_CENTER);
   if (l2.length()) c.text(800, 680, l2, F16, C_BLACK, A_CENTER);
+}
+
+void drawSetupScreen(Canvas6 &c, const StatusInfo &st, const char *apName, unsigned long timeoutMin) {
+  c.fillScreen(C_WHITE);
+  statusBar(c, st);
+  const int x = 220;
+  c.text(x, 260, "Setup mode", &Montserrat_Regular_26pt8b, C_BLACK);
+  c.hline(x, 1600 - x, 290, C_RED, 4);
+  c.text(x, 380, "1.  On your phone, join the Wi-Fi network:", F18, C_BLACK);
+  c.text(x + 60, 450, apName, F22, C_BLUE);
+  c.text(x, 560, "2.  A setup page should open by itself.", F18, C_BLACK);
+  c.text(x + 60, 620, "If it doesn't, browse to  http://192.168.4.1", F16, C_BLACK);
+  c.text(x, 730, "3.  Set the Wi-Fi, location, station ID and API key,", F18, C_BLACK);
+  c.text(x + 60, 790, "then tap Save & restart.", F18, C_BLACK);
+  c.text(x, 920, String("Leaves setup after ") + String((int)timeoutMin) +
+                     " minutes without saving and carries on as before.",
+         F12, C_BLACK);
 }

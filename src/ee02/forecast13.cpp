@@ -108,3 +108,33 @@ int fetchForecast(Forecast &fc, const char *lat, const char *lon) {
   Serial.printf("[forecast] %d hours, %d days, start %ld\n", fc.nHours, nd, (long)fc.start);
   return fc.nHours > 0 ? 200 : -2;
 }
+
+int fetchStationCoords(const String &station, const String &apiKey, String &lat, String &lon) {
+  String url = "https://api.weather.com/v2/pws/observations/current?stationId=" + station +
+               "&format=json&units=m&apiKey=" + apiKey;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.useHTTP10(true);
+  if (!http.begin(client, url)) return -1;
+  int code = http.GET();
+  Serial.printf("[station] %s lookup: HTTP %d\n", station.c_str(), code);
+  if (code != HTTP_CODE_OK) {
+    http.end();
+    return code;
+  }
+  JsonDocument filter;
+  filter["observations"][0]["lat"] = true;
+  filter["observations"][0]["lon"] = true;
+  JsonDocument doc;
+  DeserializationError err =
+      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  if (err || doc["observations"][0]["lat"].isNull()) return -2;
+  lat = String(doc["observations"][0]["lat"].as<double>(), 6);
+  lon = String(doc["observations"][0]["lon"].as<double>(), 6);
+  Serial.printf("[station] coordinates %s,%s\n", lat.c_str(), lon.c_str());
+  return 200;
+}

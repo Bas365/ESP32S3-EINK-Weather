@@ -26,3 +26,7 @@ struct Forecast {
 // Fetches 10-day hourly + daily forecast from Open-Meteo (free, no key).
 // Returns HTTP status (200 = OK) or a negative error code.
 int fetchForecast(Forecast &fc, const char *lat, const char *lon);
+
+// Looks up a Weather Underground station's coordinates (PWS v2 current
+// observations). Returns HTTP status; on 200 sets lat/lon.
+int fetchStationCoords(const String &station, const String &apiKey, String &lat, String &lon);

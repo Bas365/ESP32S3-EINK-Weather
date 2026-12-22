@@ -13,6 +13,17 @@ hourly forecast in the style of Weather Underground's 10-day tab:
 - Uses the same `include/secrets.h` (Wi-Fi, `SECRET_LAT`, `SECRET_LON`, `SECRET_CITY_STRING`). Optionally add
   `#define SECRET_STATION_ID "ICHRIS123"` to show a station ID beside the city.
 
+
+### Setup mode (13.3")
+
+Press any of the three side buttons (or hold one while pressing RESET) and the
+panel shows setup instructions. Join the Wi-Fi network `Weather_EINK_Setup`
+from a phone; the setup page opens by itself (or browse to http://192.168.4.1).
+Set the Wi-Fi network, city, latitude/longitude (or leave them blank to look
+them up from the station), Weather Underground station ID and API key, then
+tap Save & restart. Saved settings override `include/secrets.h`. The page
+times out after 5 minutes without a save.
+
 ## Build and flash
 
 ```bash

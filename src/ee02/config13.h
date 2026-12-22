@@ -58,6 +58,11 @@
 #define PIN13_BAT_ADC 1      // battery divider (1M + 1M)
 #define PIN13_VBAT_SWITCH 6  // divider load switch, active HIGH
 #define PIN13_EPD_PWR 43     // panel power rail enable
+// Any of the three user buttons starts the setup portal. Seeed's driver
+// boards put them on GPIO2, GPIO3 and GPIO5 (the 7.5" build used GPIO5).
+#ifndef PIN13_KEYS
+#define PIN13_KEYS {2, 3, 5}
+#endif
 
 #define BAT_MIN_MV 3000
 #define BAT_MAX_MV 4200
