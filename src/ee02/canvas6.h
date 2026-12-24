@@ -19,6 +19,10 @@ public:
   void drawPixel(int16_t x, int16_t y, uint16_t color) override;
   void fillScreen(uint16_t color) override;
   uint8_t getPixel(int16_t x, int16_t y) const;
+  // Copy a whole picture in this canvas's own packed format: 1600x1200,
+  // row by row, 2 pixels per byte (high nibble = even x), values C_WHITE..C_GREEN.
+  static const size_t PACKED_BYTES = (size_t)WIDTH * HEIGHT / 2;
+  void loadPacked(const uint8_t *src);
 
   // helpers used by the layout
   void text(int16_t x, int16_t y, const String &s, const GFXfont *f, uint16_t c, Align a = A_LEFT);

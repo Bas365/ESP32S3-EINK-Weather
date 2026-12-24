@@ -7,3 +7,7 @@
 # Secrets - contains API keys, passwords, and personal info
 include/secrets.h
 firmware*.bin
+
+# Personal photo for the 13.3" KEY2 photo screen (never commit)
+photo/
+src/ee02/photo13_data.h

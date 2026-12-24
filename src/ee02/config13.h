@@ -17,16 +17,17 @@
 // You can also override it from platformio.ini with -D STAY_AWAKE=0
 // -----------------------------------------------------------------------------
 #ifndef STAY_AWAKE
-#define STAY_AWAKE 1
+#define STAY_AWAKE 0
 #endif
 
 // Minutes between refreshes. A full colour refresh takes ~20-30 s and
 // flashes, so don't go much below 15.
 #ifndef REFRESH_MINUTES
-#define REFRESH_MINUTES 30
+#define REFRESH_MINUTES 60
 #endif
 
-// No refreshes overnight when on battery (ignored when STAY_AWAKE is 1).
+// No refreshes overnight when on battery: the last one is at 22:00 and the
+// next at 06:00 (ignored when STAY_AWAKE is 1). Buttons still work overnight.
 #define BED_TIME 23
 #define WAKE_TIME 6
 
@@ -58,10 +59,17 @@
 #define PIN13_BAT_ADC 1      // battery divider (1M + 1M)
 #define PIN13_VBAT_SWITCH 6  // divider load switch, active HIGH
 #define PIN13_EPD_PWR 43     // panel power rail enable
-// Any of the three user buttons starts the setup portal. Seeed's driver
-// boards put them on GPIO2, GPIO3 and GPIO5 (the 7.5" build used GPIO5).
-#ifndef PIN13_KEYS
-#define PIN13_KEYS {2, 3, 5}
+// User buttons. Seeed's driver boards wire KEY1/KEY2/KEY3 to GPIO2/3/5
+// (the 7.5" build's setup button "KEY3" is GPIO5). Swap the numbers here if
+// a button does the wrong thing; the serial log names the GPIO pressed.
+#ifndef PIN13_KEY_REFRESH
+#define PIN13_KEY_REFRESH 2  // KEY1: refresh the forecast now
+#endif
+#ifndef PIN13_KEY_PHOTO
+#define PIN13_KEY_PHOTO 3    // KEY2: swap forecast <-> photo
+#endif
+#ifndef PIN13_KEY_SETUP
+#define PIN13_KEY_SETUP 5    // KEY3: setup mode
 #endif
 
 #define BAT_MIN_MV 3000

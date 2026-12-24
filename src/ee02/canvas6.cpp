@@ -23,6 +23,10 @@ void Canvas6::drawPixel(int16_t x, int16_t y, uint16_t color) {
     buf[i] = (buf[i] & 0x0F) | (c << 4);
 }
 
+void Canvas6::loadPacked(const uint8_t *src) {
+  if (buf) memcpy(buf, src, PACKED_BYTES);
+}
+
 void Canvas6::fillScreen(uint16_t color) {
   if (!buf) return;
   uint8_t c = color & 0x0F;

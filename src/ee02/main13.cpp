@@ -6,11 +6,13 @@
  * STAY_AWAKE (config13.h) = 1 keeps the board awake between refreshes so it
  * can be reflashed over USB without pressing BOOT.
  *
- * Any user button (PIN13_KEYS) starts the setup portal: press it any time while
- * awake, hold it while resetting, or press it to wake from deep sleep.
+ * Buttons (config13.h): KEY1 refreshes the forecast, KEY2 swaps between the
+ * forecast and a photo, KEY3 opens setup mode. They work while awake, held
+ * while resetting, and wake the board from deep sleep (overnight too).
  */
 #include <Arduino.h>
 #include <WiFi.h>
+#include <driver/rtc_io.h>
 #include <esp_sleep.h>
 #include <time.h>
 
@@ -22,11 +24,23 @@
 #include "portal13.h"
 #include "settings13.h"
 
+// Optional photo for KEY2: src/ee02/photo13_data.h (git-ignored, personal).
+// It defines PHOTO13_PACKED[960000], packed like Canvas6 (see canvas6.h).
+#if defined(__has_include)
+#if __has_include("photo13_data.h")
+#include "photo13_data.h"
+#define HAVE_PHOTO 1
+#endif
+#endif
+#ifndef HAVE_PHOTO
+#define HAVE_PHOTO 0
+#endif
+
 static Canvas6 canvas;
 static Forecast fc;
 static uint32_t lastRun = 0;
 static uint32_t nextGapMs = (uint32_t)REFRESH_MINUTES * 60UL * 1000UL;
-static bool haveGoodForecast = false;  // a forecast is already on the panel
+RTC_DATA_ATTR static bool haveGoodForecast = false;  // a forecast is already on the panel
 #define RETRY_MINUTES 5
 
 static const char *DOW_LONG[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
@@ -51,7 +65,7 @@ static int readBatteryPercent() {
 
 static int connectWiFi() {
   if (cfg.ssid.isEmpty()) {
-    Serial.println("[wifi] no network set: press a button for setup");
+    Serial.println("[wifi] no network set: press KEY3 for setup");
     return 0;
   }
   WiFi.mode(WIFI_STA);
@@ -106,8 +120,8 @@ static void runCycle() {
     return;
   }
   if (st.rssi == 0) {
-    drawMessage(canvas, st, "Wi-Fi not connected", cfg.ssid.isEmpty() ? String("Press a side button to set up Wi-Fi")
-                                                   : String("Network \"") + cfg.ssid + "\". Press a side button to change it");
+    drawMessage(canvas, st, "Wi-Fi not connected", cfg.ssid.isEmpty() ? String("Press KEY3 to set up Wi-Fi")
+                                                   : String("Network \"") + cfg.ssid + "\". Press KEY3 to change it");
   } else if (!haveTime) {
     drawMessage(canvas, st, "Could not get the time", "NTP server did not answer");
   } else {
@@ -141,7 +155,7 @@ static void runCycle() {
       return;
     } else {
       if (code == -3)
-        drawMessage(canvas, st, "Location not set", "Press a side button and enter a location or station");
+        drawMessage(canvas, st, "Location not set", "Press KEY3 and enter a location or station");
       else
         drawMessage(canvas, st, "Forecast unavailable", String("Open-Meteo error ") + code);
     }
@@ -154,18 +168,41 @@ static void runCycle() {
   if (!haveGoodForecast) nextGapMs = RETRY_MINUTES * 60UL * 1000UL;  // error page: retry soon
 }
 
-static const uint8_t KEYS[] = PIN13_KEYS;
+// ---------------------------------------------------------------------------
+// Buttons
+//   KEY1 = refresh the forecast now
+//   KEY2 = swap between the forecast and the photo
+//   KEY3 = setup mode (Wi-Fi, location, station, API key)
+// RESET restarts on the forecast.
+// ---------------------------------------------------------------------------
+static const uint8_t KEYS[] = {PIN13_KEY_REFRESH, PIN13_KEY_PHOTO, PIN13_KEY_SETUP};
 
-static bool keyHeld() {
+// Kept through deep sleep (cleared by RESET or power loss)
+RTC_DATA_ATTR static bool photoMode = false;
+
+static bool pressed(uint8_t pin) {
+  pinMode(pin, INPUT_PULLUP);
+  return digitalRead(pin) == LOW;
+}
+
+// Which key is down right now (0 if none), with a short debounce
+static uint8_t keyDown() {
   for (uint8_t k : KEYS) {
-    pinMode(k, INPUT_PULLUP);
-    if (digitalRead(k) == LOW) return true;
+    if (pressed(k)) {
+      delay(30);
+      if (pressed(k)) return k;
+    }
   }
-  return false;
+  return 0;
+}
+
+static void waitRelease(uint8_t pin) {
+  uint32_t t0 = millis();
+  while (pressed(pin) && millis() - t0 < 3000) delay(10);
 }
 
 static void enterSetupMode() {
-  Serial.println("[setup] button - entering setup mode");
+  Serial.println("[setup] KEY3 - entering setup mode");
   StatusInfo st;
   st.city = cfg.city;
   st.station = cfg.station;
@@ -176,40 +213,123 @@ static void enterSetupMode() {
   drawSetupScreen(canvas, st, SETUP_AP_SSID, SETUP_PORTAL_TIMEOUT_MS / 60000UL);
   panelShow(canvas);
   runSetupPortal();  // restarts the board itself on save
+  photoMode = false;
   ESP.restart();     // timed out: restart to resume normal refreshes
 }
 
-static void goToSleep() {
-  tm now = {};
-  uint64_t secs = (uint64_t)REFRESH_MINUTES * 60;
-  if (getLocalTime(&now, 100)) {
-    int h = now.tm_hour;
-    if (h >= BED_TIME || h < WAKE_TIME) {  // skip overnight refreshes
-      int hoursLeft = (WAKE_TIME - h + 24) % 24;
-      secs = (uint64_t)hoursLeft * 3600 - now.tm_min * 60 - now.tm_sec;
-    }
+static void showPhoto() {
+#if HAVE_PHOTO
+  Serial.println("[photo] showing photo");
+  canvas.loadPacked(PHOTO13_PACKED);
+  haveGoodForecast = false;  // the forecast is no longer on screen
+#else
+  Serial.println("[photo] no photo built in (src/ee02/photo13_data.h missing)");
+  StatusInfo st;
+  st.city = cfg.city;
+  st.station = cfg.station;
+  st.batteryPct = readBatteryPercent();
+  st.rssi = 0;
+  st.date = "";
+  st.updated = "--:--";
+  drawMessage(canvas, st, "No photo in this build", "Press KEY2 again for the forecast");
+  haveGoodForecast = false;
+#endif
+  panelShow(canvas);
+}
+
+static void handleKey(uint8_t k) {
+  if (k == PIN13_KEY_SETUP) {
+    enterSetupMode();  // never returns
+  } else if (k == PIN13_KEY_PHOTO) {
+    photoMode = !photoMode;
+    Serial.printf("[key] KEY2 - %s\n", photoMode ? "photo" : "forecast");
+    if (photoMode)
+      showPhoto();
+    else
+      runCycle();
+  } else if (k == PIN13_KEY_REFRESH) {
+    Serial.println("[key] KEY1 - refresh forecast");
+    photoMode = false;
+    runCycle();
   }
-  Serial.printf("[sleep] deep sleep for %llu s\n", (unsigned long long)secs);
+}
+
+// Seconds until the next refresh: the next whole REFRESH_MINUTES slot
+// (top of the hour when it is 60), pushed to WAKE_TIME if that slot falls
+// between BED_TIME and WAKE_TIME.
+static uint64_t secondsToNextRefresh() {
+  tm now = {};
+  if (!getLocalTime(&now, 100)) return (uint64_t)REFRESH_MINUTES * 60;  // no clock yet
+  const long slot = (long)REFRESH_MINUTES * 60;
+  long sinceMidnight = now.tm_hour * 3600L + now.tm_min * 60L + now.tm_sec;
+  long next = (sinceMidnight / slot + 1) * slot;  // may pass midnight
+  int h = (int)((next / 3600) % 24);
+  if (h >= BED_TIME || h < WAKE_TIME) {
+    long wake = WAKE_TIME * 3600L;
+    next = wake > sinceMidnight ? wake : wake + 24 * 3600L;
+  }
+  long secs = next - sinceMidnight;
+  return secs < 60 ? 60 : (uint64_t)secs;
+}
+
+static void goToSleep() {
   panelSleep();
-  Serial.flush();
-  esp_sleep_enable_timer_wakeup(secs * 1000000ULL);
+  digitalWrite(PIN13_EPD_PWR, LOW);  // panel power off while asleep
+  if (photoMode) {
+    Serial.println("[sleep] photo showing - sleeping until a button is pressed");
+  } else {
+    uint64_t secs = secondsToNextRefresh();
+    Serial.printf("[sleep] deep sleep for %llu s\n", (unsigned long long)secs);
+    esp_sleep_enable_timer_wakeup(secs * 1000000ULL);
+  }
+  // Every button wakes the board, overnight too
   uint64_t mask = 0;
-  for (uint8_t k : KEYS) mask |= 1ULL << k;
+  for (uint8_t k : KEYS) {
+    mask |= 1ULL << k;
+    rtc_gpio_pullup_en((gpio_num_t)k);
+    rtc_gpio_pulldown_dis((gpio_num_t)k);
+  }
   esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  Serial.flush();
   esp_deep_sleep_start();
+}
+
+// Which button woke us from deep sleep (0 if it wasn't a button)
+static uint8_t wakeKey() {
+  if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_EXT1) return 0;
+  uint64_t st = esp_sleep_get_ext1_wakeup_status();
+  for (uint8_t k : KEYS)
+    if (st & (1ULL << k)) return k;
+  return 0;
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(1500);  // let USB serial attach
-  Serial.printf("\n13.3\" forecast display  STAY_AWAKE=%d  refresh=%d min\n", STAY_AWAKE, REFRESH_MINUTES);
+  delay(STAY_AWAKE ? 1500 : 200);  // let USB serial attach
+  Serial.printf("\n13.3\" forecast display  STAY_AWAKE=%d  refresh=%d min  photo=%d\n", STAY_AWAKE,
+                REFRESH_MINUTES, HAVE_PHOTO);
+  setenv("TZ", TIMEZONE_POSIX, 1);  // clock survives deep sleep, the time zone doesn't
+  tzset();
   if (!canvas.begin()) {
     Serial.println("[canvas] could not allocate 960 KB frame buffer - is PSRAM enabled?");
   }
   loadSettings();
-  bool keyWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
-  if (keyWake || keyHeld() || cfg.ssid.isEmpty()) enterSetupMode();  // never returns
-  runCycle();
+
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  uint8_t k = wakeKey();
+  if (!k && cause != ESP_SLEEP_WAKEUP_TIMER) k = keyDown();  // held while RESET / power on
+  if (cfg.ssid.isEmpty()) k = PIN13_KEY_SETUP;                 // nothing set up yet
+  Serial.printf("[boot] wake cause %d, key GPIO%d, photo mode %d\n", (int)cause, k, photoMode);
+
+  if (k) {
+    handleKey(k);
+    waitRelease(k);
+  } else if (cause == ESP_SLEEP_WAKEUP_TIMER && photoMode) {
+    // shouldn't happen (no timer in photo mode), keep the photo
+  } else {
+    photoMode = false;
+    runCycle();
+  }
 #if !STAY_AWAKE
   goToSleep();
 #endif
@@ -218,11 +338,12 @@ void setup() {
 void loop() {
 #if STAY_AWAKE
   // Board stays awake (USB stays up for flashing). Redraw on schedule.
-  if (keyHeld()) {
-    delay(50);  // debounce
-    if (keyHeld()) enterSetupMode();
+  uint8_t k = keyDown();
+  if (k) {
+    handleKey(k);
+    waitRelease(k);
   }
-  if (millis() - lastRun >= nextGapMs) runCycle();
+  if (!photoMode && millis() - lastRun >= nextGapMs) runCycle();
   delay(50);
 #endif
 }
