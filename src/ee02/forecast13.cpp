@@ -6,12 +6,12 @@
 
 static const char *HOURLY_VARS[] = {
     "temperature_2m", "apparent_temperature", "dew_point_2m", "relative_humidity_2m",
-    "precipitation_probability", "precipitation", "pressure_msl", "wind_speed_10m",
+    "precipitation_probability", "rain", "pressure_msl", "wind_speed_10m",
     "wind_direction_10m", "wind_gusts_10m"};
 static const int N_HOURLY = sizeof(HOURLY_VARS) / sizeof(HOURLY_VARS[0]);
 
 static const char *DAILY_VARS[] = {
-    "weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_sum",
+    "weather_code", "temperature_2m_max", "temperature_2m_min", "rain_sum",
     "precipitation_probability_max", "wind_speed_10m_max", "wind_gusts_10m_max",
     "wind_direction_10m_dominant", "sunrise", "sunset"};
 static const int N_DAILY = sizeof(DAILY_VARS) / sizeof(DAILY_VARS[0]);
@@ -76,7 +76,7 @@ int fetchForecast(Forecast &fc, const char *lat, const char *lon) {
     h.Td = hv[2][k] | h.T;
     h.rh = hv[3][k] | 0.0f;
     h.pop = hv[4][k] | 0.0f;
-    h.mm = hv[5][k] | 0.0f;
+    h.mm = hv[5][k] | 0.0f;  // rain only (mm/h), not showers or snow
     h.pr = hv[6][k] | 1013.0f;
     h.spd = hv[7][k] | 0.0f;
     h.dir = hv[8][k] | 0.0f;
@@ -97,7 +97,7 @@ int fetchForecast(Forecast &fc, const char *lat, const char *lon) {
     d.code = dv[0][j] | 0;
     d.hi = dv[1][j] | 0.0f;
     d.lo = dv[2][j] | 0.0f;
-    d.mm = dv[3][j] | 0.0f;
+    d.mm = dv[3][j] | 0.0f;  // rain_sum
     d.pop = dv[4][j] | 0.0f;
     d.spd = dv[5][j] | 0.0f;
     d.gust = dv[6][j] | 0.0f;
