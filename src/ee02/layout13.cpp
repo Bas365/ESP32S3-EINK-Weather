@@ -289,7 +289,6 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   // temperature
   mn = 1e9; mx = -1e9;
   minmax(fc, &FcHour::T, a, b); mn = min(mn, a); mx = max(mx, b);
-  minmax(fc, &FcHour::feels, a, b); mn = min(mn, a); mx = max(mx, b);
   minmax(fc, &FcHour::Td, a, b); mn = min(mn, a); mx = max(mx, b);
   float tlo = floorf(mn / 5.0f) * 5.0f, thi = ceilf(mx / 5.0f) * 5.0f;
   if (thi - tlo < 15) thi = tlo + 15;
@@ -368,7 +367,6 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   hgrid(temp, temp.lo + tstep, temp.hi, tstep);
   ylabels(temp, temp.lo, temp.hi, tstep, "\xB0", false, C_RED);
   series(temp, fc, &FcHour::Td, C_GREEN, 2);
-  series(temp, fc, &FcHour::feels, C_RED, 2, true);
   series(temp, fc, &FcHour::T, C_RED, 4);
 
   // ---- rain ----
@@ -404,8 +402,8 @@ void drawLayoutA(Canvas6 &c, const Forecast &fc, const StatusInfo &st, time_t no
   series(hum, fc, &FcHour::pr, C_BLACK, 3, false, plo, phi);
 
   // ---- titles + legends last, so lines never cross them ----
-  const LegItem lt[] = {{"Temp", C_RED, L_LINE}, {"Feels like", C_RED, L_DASH}, {"Dew point", C_GREEN, L_LINE}};
-  label(temp, "TEMPERATURE \xB0" "C", lt, 3);
+  const LegItem lt[] = {{"Temp", C_RED, L_LINE}, {"Dew point", C_GREEN, L_LINE}};
+  label(temp, "TEMPERATURE \xB0" "C", lt, 2);
   const LegItem lr[] = {{"mm/h", C_BLUE, L_BAR}, {"Chance %", C_BLUE, L_DASH}};
   label(rain, "RAIN mm", lr, 2);
   const LegItem lwd[] = {{"Speed", C_BLACK, L_LINE}};
