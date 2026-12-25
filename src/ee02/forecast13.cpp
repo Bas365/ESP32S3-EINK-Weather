@@ -138,3 +138,102 @@ int fetchStationCoords(const String &station, const String &apiKey, String &lat,
   Serial.printf("[station] coordinates %s,%s\n", lat.c_str(), lon.c_str());
   return 200;
 }
+
+// Weather.com / WU icon code (0-47) -> nearest WMO code used by dayIcon()
+static int wuIconToWmo(int ic) {
+  switch (ic) {
+    case 0: case 1: case 2: case 3: case 4: case 37: case 38: case 47: return 95;
+    case 5: case 6: case 7: case 8: case 10: case 35: return 66;
+    case 9: return 51;
+    case 11: case 39: case 45: return 80;
+    case 12: return 63;
+    case 40: return 65;
+    case 13: case 14: case 15: case 16: case 17: case 18: case 41: case 46: return 71;
+    case 42: case 43: return 75;
+    case 19: case 20: case 21: case 22: return 45;
+    case 26: case 27: case 28: return 3;
+    case 23: case 24: case 29: case 30: return 2;
+    case 33: case 34: return 1;
+    case 25: case 31: case 32: case 36: return 0;
+    default: return -1;
+  }
+}
+
+static int ymd(time_t t) {
+  tm x;
+  localtime_r(&t, &x);
+  return (x.tm_year + 1900) * 10000 + (x.tm_mon + 1) * 100 + x.tm_mday;
+}
+
+int fetchWuDaily(Forecast &fc, const String &lat, const String &lon, const String &apiKey,
+                 int *nDays) {
+  if (nDays) *nDays = 0;
+  if (apiKey.isEmpty()) return -4;
+  String url = "https://api.weather.com/v3/wx/forecast/daily/5day?geocode=" + lat + "," + lon +
+               "&format=json&units=m&language=en-US&apiKey=" + apiKey;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.useHTTP10(true);
+  if (!http.begin(client, url)) return -1;
+  int code = http.GET();
+  Serial.printf("[wu daily] HTTP %d\n", code);
+  if (code != HTTP_CODE_OK) {
+    http.end();
+    return code;
+  }
+  JsonDocument filter;
+  const char *dayKeys[] = {"validTimeUtc", "temperatureMax", "temperatureMin",
+                           "calendarDayTemperatureMax", "qpfRain"};
+  for (const char *k : dayKeys) filter[k] = true;
+  const char *partKeys[] = {"iconCode", "precipChance", "windSpeed", "windDirection"};
+  for (const char *k : partKeys) filter["daypart"][0][k] = true;
+  JsonDocument doc;
+  DeserializationError err =
+      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  if (err) {
+    Serial.printf("[wu daily] JSON error %s\n", err.c_str());
+    return -2;
+  }
+  JsonArray vt = doc["validTimeUtc"].as<JsonArray>();
+  JsonObject dp = doc["daypart"][0].as<JsonObject>();
+  int replaced = 0;
+  for (int j = 0; j < (int)vt.size(); ++j) {
+    int date = ymd(vt[j].as<long>());
+    int k = -1;
+    for (int i = 0; i < FC_DAYS; ++i)
+      if (ymd(fc.d[i].t + 12 * 3600) == date) k = i;
+    if (k < 0) continue;  // e.g. yesterday, kept by WU until 3 am
+    FcDay &d = fc.d[k];
+    // High: temperatureMax goes null for today after 3 pm, then use the calendar-day max
+    if (!doc["temperatureMax"][j].isNull()) d.hi = doc["temperatureMax"][j].as<float>();
+    else if (!doc["calendarDayTemperatureMax"][j].isNull())
+      d.hi = doc["calendarDayTemperatureMax"][j].as<float>();
+    if (!doc["temperatureMin"][j].isNull()) d.lo = doc["temperatureMin"][j].as<float>();
+    if (!doc["qpfRain"][j].isNull()) d.mm = doc["qpfRain"][j].as<float>();
+    // Day part (2j) and night part (2j+1); the day part is null late in the day
+    JsonVariant icD = dp["iconCode"][2 * j], icN = dp["iconCode"][2 * j + 1];
+    int wmo = wuIconToWmo(!icD.isNull() ? icD.as<int>() : (icN.isNull() ? -1 : icN.as<int>()));
+    if (wmo >= 0) d.code = wmo;
+    float pop = -1, spd = -1, dir = d.dir;
+    for (int p = 2 * j; p <= 2 * j + 1; ++p) {
+      if (!dp["precipChance"][p].isNull()) pop = max(pop, dp["precipChance"][p].as<float>());
+      if (!dp["windSpeed"][p].isNull() && dp["windSpeed"][p].as<float>() > spd) {
+        spd = dp["windSpeed"][p].as<float>();
+        if (!dp["windDirection"][p].isNull()) dir = dp["windDirection"][p].as<float>();
+      }
+    }
+    if (pop >= 0) d.pop = pop;
+    if (spd >= 0) {
+      d.spd = spd;
+      d.dir = dir;
+    }
+    ++replaced;
+  }
+  Serial.printf("[wu daily] %d day cards from Weather Underground\n", replaced);
+  if (nDays) *nDays = replaced;
+  return 200;
+}
