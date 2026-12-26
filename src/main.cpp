@@ -32,6 +32,7 @@
 #include "client_utils.h"
 #include "display_utils.h"
 #include "icons/icons_196x196.h"
+#include "open_meteo.h"
 #include "renderer.h"
 #include "setup_portal.h"
 #include "watchdog.h"
@@ -54,6 +55,7 @@ String getFirmwareVersion() { return String(FIRMWARE_VERSION); }
 
 // API response structures - too large for stack, allocate statically
 static owm_resp_onecall_t owm_onecall;
+static owm_hourly_t graphHourly[OWM_NUM_HOURLY]; // outlook graph (Open-Meteo)
 static owm_resp_air_pollution_t owm_air_pollution;
 static bool airPollutionSuccess = false;
 
@@ -948,6 +950,21 @@ void setup() {
     beginDeepSleep(startTime, &timeInfo);
   }
 
+  // OUTLOOK GRAPH: hourly forecast from Open-Meteo. If it is unavailable, the
+  // graph falls back to WU's coarser day/night values.
+  for (int i = 0; i < OWM_NUM_HOURLY; ++i)
+    graphHourly[i] = owm_onecall.hourly[i];
+  watchdogCheckAndSleep(startTime, 30);
+  unsigned long omStart = millis();
+  int omStatus = getOpenMeteoHourly(graphHourly, OWM_NUM_HOURLY);
+  // The request has its own short timeouts. Don't count it towards the 30s
+  // limit, or a slow reply could force sleep before the screen is drawn.
+  startTime += millis() - omStart;
+  feedWatchdog();
+  if (omStatus != HTTP_CODE_OK) {
+    Serial.println("Open-Meteo failed (non-critical), graph uses WU data");
+  }
+
   watchdogCheckAndSleep(startTime, 30);
   rxStatus = getOWMairpollution(client, owm_air_pollution);
   feedWatchdog();
@@ -998,10 +1015,12 @@ void setup() {
 
   // Persist forecast precip probabilities (today + tomorrow) so pre-wake
   // hours backfilled after overnight deep sleep can show precip bars.
-  historyStoreForecastPops(owm_onecall.hourly, OWM_NUM_HOURLY, timeInfo);
+  historyStoreForecastPops(graphHourly, OWM_NUM_HOURLY, timeInfo);
 
   // Record today's hourly temp/precip into history for the outlook graph.
-  historyUpdate(owm_onecall.current.temp, owm_onecall.hourly[0].pop * 100.0f,
+  const owm_hourly_t &thisHour =
+      hourlyAt(graphHourly, OWM_NUM_HOURLY, time(nullptr));
+  historyUpdate(owm_onecall.current.temp, thisHour.pop * 100.0f,
                 owm_onecall.daily[0].temp.max, timeInfo);
 
   // RENDER WEATHER DISPLAY
@@ -1019,7 +1038,7 @@ void setup() {
                           inHumidity);
     feedWatchdog();
     Serial.println("Drawing outlook graph...");
-    drawOutlookGraph(owm_onecall.hourly, owm_onecall.daily, timeInfo);
+    drawOutlookGraph(graphHourly, owm_onecall.daily, timeInfo);
     feedWatchdog();
     Serial.println("Drawing forecast...");
     drawForecast(owm_onecall.daily, timeInfo);

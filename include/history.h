@@ -28,8 +28,8 @@ void historyBackfill(int hour, float tempK);
 // NVS. Called every refresh; the record survives overnight deep sleep so
 // backfilled pre-wake hours (which have station temps but no live pop) can
 // show the precip chance that was forecast for them the evening before.
-// Handles both per-hour data (hourly endpoint) and 12-hour daypart buckets
-// (free-key fallback; the bucket's pop is spread across its covered hours).
+// Handles both per-hour data (Open-Meteo) and 12-hour daypart buckets
+// (WU fallback; the bucket's pop is spread across its covered hours).
 void historyStoreForecastPops(const owm_hourly_t *hourly, int count,
                               const tm &nowLocal);
 

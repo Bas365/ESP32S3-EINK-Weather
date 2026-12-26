@@ -78,7 +78,7 @@ void historyStoreForecastPops(const owm_hourly_t *hourly, int count,
   }
 
   // Granularity: >2h between consecutive entries means 12-hour daypart
-  // buckets (free-key fallback) rather than true hourly data.
+  // buckets (WU fallback) rather than true hourly data.
   bool coarse = false;
   int64_t prev = 0;
   for (int i = 0; i < count && hourly[i].dt != 0; ++i) {

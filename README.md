@@ -4,7 +4,7 @@ A beautiful weather display for the TRMNL OG e-paper device, inspired by [lmarze
 
 ## Features
 
-- **Weather Data**: Current conditions, hourly forecast, and 5-day forecast from OpenWeatherMap
+- **Weather Data**: Current conditions and 5-day forecast from Weather Underground, hourly graph from Open-Meteo
 - **Indoor Readings**: Temperature and humidity from your Home Assistant Nest thermostat
 - **Battery Monitoring**: Accurate battery level estimation with low-battery protection
 - **MQTT Telemetry**: Automatic Home Assistant integration with device auto-discovery

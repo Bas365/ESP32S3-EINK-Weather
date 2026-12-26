@@ -30,7 +30,6 @@
 // additional libraries
 #include <Adafruit_BusIO_Register.h>
 #include <ArduinoJson.h>
-#include <Preferences.h>
 
 // header files
 #include "_locale.h"
@@ -240,43 +239,6 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
                      }, r);
   if (status != HTTP_CODE_OK) return status;
 
-  // --- hourly forecast (2-day, 48 entries) — optional ---
-  // Gives the outlook graph true per-hour resolution. TWC endpoints are
-  // individually authorized per API key; free PWS keys typically only have
-  // the 5-day daily forecast. A 401/403 is remembered in NVS so the
-  // unauthorized endpoint is never requested again (saves ~3s per refresh).
-  // On failure we keep the 12-hourly daypart-based hourly[] fallback
-  // already written by the 5-day forecast.
-  Preferences hPrefs;
-  hPrefs.begin(NVS_NAMESPACE, false);
-  bool hourlyDenied = hPrefs.getBool("wuNoHourly", false);
-  if (!hourlyDenied)
-  {
-    String hUri = "/v3/wx/forecast/hourly/2day?geocode=" + LAT + "," + LON
-                  + "&format=json&units=m&language=" + WU_LANGUAGE
-                  + "&apiKey=" + WU_APIKEY;
-    String hSanitized = String("/v3/wx/forecast/hourly/2day?geocode=") + LAT + "," + LON
-                        + "&format=json&units=m&language=" + WU_LANGUAGE
-                        + "&apiKey={API key}";
-
-    int hStatus = wuGet(client, hSanitized, hUri,
-                        [](WiFiClient &s, owm_resp_onecall_t &o) {
-                          return deserializeWUHourly(s, o);
-                        }, r);
-    if (hStatus == HTTP_CODE_UNAUTHORIZED || hStatus == HTTP_CODE_FORBIDDEN)
-    {
-      hPrefs.putBool("wuNoHourly", true);
-      Serial.println("[info] Hourly forecast not in API key entitlements; "
-                     "will not request it again (using daypart data)");
-    }
-    else if (hStatus != HTTP_CODE_OK)
-    {
-      Serial.println("[info] Hourly forecast unavailable (HTTP "
-                     + String(hStatus) + "); using 12-hour daypart data");
-    }
-  }
-  hPrefs.end();
-
   // --- PWS current conditions ---
   String cUri = "/v2/pws/observations/current?stationId=" + WU_STATION_ID
                 + "&format=json&units=m&apiKey=" + WU_APIKEY;
@@ -328,8 +290,7 @@ static int wuGet(ClientT &client, const String &sanitizedUri,
                ? (r.current.dt >= r.current.sunrise && r.current.dt < r.current.sunset)
                : true;
 
-  // hourly[0] is the entry closest to now: the current hour when the hourly
-  // endpoint succeeded, otherwise the first valid daypart bucket.
+  // hourly[0] is the first valid daypart bucket, i.e. the one closest to now.
   if (r.hourly[0].dt != 0)
   {
     r.current.weather.id          = r.hourly[0].weather.id;

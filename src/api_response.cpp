@@ -227,9 +227,9 @@ DeserializationError deserializeWUForecast(WiFiClient &json,
     r.current.sunset  = r.daily[0].sunset;
   }
 
-  // --- Fallback hourly[]: daypart entries as 12-hourly buckets. ---
-  // Overwritten with true per-hour data by deserializeWUHourly() when the
-  // hourly endpoint is available for this API key.
+  // --- hourly[]: daypart entries as 12-hourly buckets. ---
+  // Used for the current icon/phrase, and by the outlook graph only when
+  // Open-Meteo's hourly forecast is unavailable.
   int numH = 0;
   if (!dpIcon.isNull())
   {
@@ -281,103 +281,6 @@ DeserializationError deserializeWUForecast(WiFiClient &json,
 
   return error;
 } // end deserializeWUForecast
-
-/* Deserializes TWC Hourly Forecast v3 (2-day, 48 entries) into r.hourly[].
- *
- * Response shape: parallel arrays at the top level, one entry per hour,
- * starting at the current hour. Overwrites the coarse daypart-based hourly
- * fallback written by deserializeWUForecast().
- */
-DeserializationError deserializeWUHourly(WiFiClient &json,
-                                         owm_resp_onecall_t &r)
-{
-  JsonDocument filter;
-  filter["validTimeUtc"]         = true;
-  filter["temperature"]          = true;
-  filter["temperatureFeelsLike"] = true;
-  filter["precipChance"]         = true;
-  filter["qpf"]                  = true;
-  filter["qpfSnow"]              = true;
-  filter["iconCode"]             = true;
-  filter["dayOrNight"]           = true;
-  filter["windSpeed"]            = true;
-  filter["windDirection"]        = true;
-  filter["windGust"]             = true;
-  filter["relativeHumidity"]     = true;
-  filter["uvIndex"]              = true;
-  filter["cloudCover"]           = true;
-  filter["wxPhraseShort"]        = true;
-
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, json,
-                                               DeserializationOption::Filter(filter));
-#if DEBUG_LEVEL >= 1
-  Serial.println("[debug] WUHourly doc.overflowed() : " + String(doc.overflowed()));
-#endif
-#if DEBUG_LEVEL >= 2
-  serializeJsonPretty(doc, Serial);
-#endif
-  if (error) return error;
-
-  JsonArray tUtc   = doc["validTimeUtc"];
-  if (tUtc.isNull() || tUtc.size() == 0)
-  {
-    return DeserializationError::EmptyInput;
-  }
-  JsonArray temp   = doc["temperature"];
-  JsonArray feels  = doc["temperatureFeelsLike"];
-  JsonArray pop    = doc["precipChance"];
-  JsonArray qpf    = doc["qpf"];
-  JsonArray qpfSn  = doc["qpfSnow"];
-  JsonArray icon   = doc["iconCode"];
-  JsonArray don    = doc["dayOrNight"];
-  JsonArray wspd   = doc["windSpeed"];
-  JsonArray wdir   = doc["windDirection"];
-  JsonArray wgust  = doc["windGust"];
-  JsonArray rh     = doc["relativeHumidity"];
-  JsonArray uv     = doc["uvIndex"];
-  JsonArray cloud  = doc["cloudCover"];
-  JsonArray phrase = doc["wxPhraseShort"];
-
-  int n = 0;
-  for (JsonVariant v : tUtc)
-  {
-    if (n >= OWM_NUM_HOURLY) break;
-
-    owm_hourly_t &h = r.hourly[n];
-    h.dt           = v.as<int64_t>();
-    h.temp         = (temp[n]  | 0.0f) + 273.15f;
-    h.feels_like   = feels[n].isNull() ? h.temp : feels[n].as<float>() + 273.15f;
-    h.pop          = (pop[n]   | 0) / 100.f;
-    h.rain_1h      = qpf[n]    | 0.0f;
-    h.snow_1h      = qpfSn[n]  | 0.0f;
-    h.wind_speed   = (wspd[n]  | 0.0f) / 3.6f;
-    h.wind_gust    = (wgust[n] | 0.0f) / 3.6f;
-    h.wind_deg     = wdir[n]   | 0;
-    h.humidity     = rh[n]     | 0;
-    h.uvi          = uv[n]     | 0.0f;
-    h.clouds       = cloud[n]  | 0;
-    h.weather.id   = icon[n]   | 44;
-    h.weather.icon = (!don[n].isNull() && don[n].as<String>() == "D")
-                     ? "d" : "n";
-    h.weather.description = phrase[n].isNull() ? String("")
-                            : phrase[n].as<String>();
-    h.weather.main = h.weather.description;
-
-    h.dew_point  = 0.f;
-    h.pressure   = 0;
-    h.visibility = 0;
-
-    ++n;
-  }
-  // invalidate unused slots so the renderer skips them
-  for (; n < OWM_NUM_HOURLY; ++n)
-  {
-    r.hourly[n].dt = 0;
-  }
-
-  return error;
-} // end deserializeWUHourly
 
 /* Deserializes WU PWS Hourly History v2 (today) and queues each hour's
  * average temperature into the history module (historyBackfill).
