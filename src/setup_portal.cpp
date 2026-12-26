@@ -430,9 +430,7 @@ static void handleSave() {
   p.putString("cfgLon", sel.lon);
   p.putString("cfgStation", sel.station);
   if (locChanged) {
-    // Forget the cached "hourly endpoint denied" flag and graph history so
-    // the display doesn't mix data from two places.
-    p.remove("wuNoHourly");
+    // Forget the graph history so the display doesn't mix data from two places.
     p.remove("dayhist");
     p.remove("fcpop");
   }

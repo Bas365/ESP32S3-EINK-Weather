@@ -222,8 +222,6 @@ DeserializationError deserializeWUCurrent(WiFiClient &json,
                                           owm_resp_onecall_t &r);
 DeserializationError deserializeWUForecast(WiFiClient &json,
                                            owm_resp_onecall_t &r);
-DeserializationError deserializeWUHourly(WiFiClient &json,
-                                         owm_resp_onecall_t &r);
 DeserializationError deserializeWUHistory(WiFiClient &json,
                                           owm_resp_onecall_t &r);
 
