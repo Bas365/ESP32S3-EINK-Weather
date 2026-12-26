@@ -143,8 +143,6 @@ static void runCycle() {
       delay(5000);
     }
     if (code == 200) {
-      // Day cards from Weather Underground where it has them (graphs stay Open-Meteo)
-      fetchWuDaily(fc, cfg.lat, cfg.lon, cfg.wuKey, nullptr);
       drawLayoutA(canvas, fc, st, mktime(&now));
       haveGoodForecast = true;
     } else if (haveGoodForecast) {
